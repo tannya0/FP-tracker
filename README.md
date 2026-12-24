@@ -50,8 +50,13 @@ python3 app.py                 # 访问 http://localhost:8866
 
 ## 数据来源
 
-- 中银理财门户公开接口 `bocwm.cn`：中银理财自营产品，可取完整历史
-- 中国银行官网「当日代销理财产品净值」`bankofchina.com`：代销产品（招银/交银/光大/汇华/信银等），仅公布当日值，逐日累积
+三级自动路由，优先取最完整的官方历史：
+
+1. **中银理财门户公开接口** `bocwm.cn`：中银理财自营产品（CYQ/WF 等），一次取全历史
+2. **中国理财网·统一信息披露平台** `xinxipilu.chinawealth.com.cn`：官方统一披露源，覆盖全部 32 家理财公司。代销产品（招银/交银/光大/汇华/信银等）按登记编码 `prodRegCode` + 份额代码 `subShareCode` 拉取**自成立以来完整历史**，映射固化在 `chinawealth_map.json`。`chinawealth_api.py` 复现了其 RSA 密钥交换 + AES-ECB + SHA256 签名协议
+3. **中国银行官网「当日代销理财产品净值」** `bankofchina.com`：仅作兜底，当日快照逐日累积
+
+> 若新增代销产品想直接拉全历史，在 `chinawealth_map.json` 补一条 `{"代码": {"prod_reg_code": "Z...", "sub_share_code": "..."}}` 即可；登记编码可在上述平台按产品名称查到。
 
 ## 版本快照与回退
 

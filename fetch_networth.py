@@ -31,6 +31,7 @@ except ImportError:
 
 BASE_DIR = Path(__file__).resolve().parent
 PRODUCTS_FILE = BASE_DIR / "products.json"
+CW_MAP_FILE = BASE_DIR / "chinawealth_map.json"
 DATA_DIR = BASE_DIR / "data"
 OUT_FILE = DATA_DIR / "networth.json"
 DB_FILE = DATA_DIR / "history.db"
@@ -216,6 +217,47 @@ def parse_daixiao_pages(target_codes):
     return results
 
 
+# ---------------- 源C：中国理财网统一信息披露平台 ----------------
+def fetch_chinawealth(codes, names_map):
+    """按中国理财网登记编码映射拉取自成立以来完整历史。
+    返回 {code: (records, name)}。仅对有映射表的代销产品调用，串行+限流。
+    """
+    if not codes:
+        return {}
+    try:
+        from chinawealth_api import ChinaWealthClient
+    except ImportError as e:
+        print(f"  [源C] 模块不可用: {e}")
+        return {}
+
+    cw_map = json.loads(CW_MAP_FILE.read_text(encoding="utf-8")) if CW_MAP_FILE.exists() else {}
+    results = {}
+    try:
+        client = ChinaWealthClient()
+    except Exception as e:
+        print(f"  [源C] 握手失败: {e}")
+        return results
+
+    for code in codes:
+        entry = cw_map.get(code)
+        if not entry:
+            continue
+        reg = entry.get("prod_reg_code")
+        sub = entry.get("sub_share_code", "")
+        if not reg:
+            continue
+        try:
+            hist = client.get_net_value_history(reg, sub)
+            recs = [{"date": r["date"], "nav": r["nav"], "cum": r["cum"]} for r in hist]
+            if recs:
+                results[code] = (recs, names_map.get(code, ""))
+                print(f"    [源C] {code:16s} 全历史 {len(recs)} 期")
+        except Exception as e:
+            print(f"    [源C] {code} 失败: {e}")
+        time.sleep(2)  # 平台限流，控制节奏
+    return results
+
+
 # ---------------- 统一抓取入口 ----------------
 def detect_and_fetch(code, daixiao_cache=None):
     """自动识别来源并抓取。返回 (records, name, source) 或 None。"""
@@ -260,10 +302,19 @@ def main():
             if res:
                 a_results[c] = res
 
-    need_daixiao = [c for c in codes if c not in a_results]
+    # 源A 未命中的，先走源C（中国理财网统一披露平台，拉自成立以来全历史）
+    need_history = [c for c in codes if c not in a_results]
+    names_map = {p["code"]: p.get("name", "") for p in products}
+    c_results = {}
+    if need_history:
+        print(f"  源A命中 {len(a_results)} 个，尝试中国理财网拉全历史 {len(need_history)} 个...")
+        c_results = fetch_chinawealth(need_history, names_map)
+
+    # 源C 仍未命中的，扫描中行代销当日快照兜底
+    need_daixiao = [c for c in need_history if c not in c_results]
     b_results = {}
     if need_daixiao:
-        print(f"  源A命中 {len(a_results)} 个，扫描代销板块定位 {len(need_daixiao)} 个...")
+        print(f"  扫描中行代销板块定位剩余 {len(need_daixiao)} 个...")
         b_results = parse_daixiao_pages(set(need_daixiao))
 
     final = []
@@ -275,6 +326,10 @@ def main():
             fresh, name_a = a_results[code]
             source = "中银理财"
             name = p.get("name") or name_a
+        elif code in c_results:
+            fresh, name_c = c_results[code]
+            source = "中行代销"
+            name = p.get("name") or name_c
         elif code in b_results:
             fresh, name_b = b_results[code]
             source = "中行代销"
@@ -318,7 +373,7 @@ def main():
 
     output = {
         "updated_at": now,
-        "source_note": "源A=中银理财门户API；源B=中行官网当日代销净值（逐日累积）",
+        "source_note": "源A=中银理财门户API；源C=中国理财网统一信息披露平台（代销产品全历史）；源B=中行官网当日代销净值（兜底）",
         "products": final,
     }
     OUT_FILE.write_text(json.dumps(output, ensure_ascii=False, indent=2), encoding="utf-8")
