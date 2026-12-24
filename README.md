@@ -53,6 +53,28 @@ python3 app.py                 # 访问 http://localhost:8866
 - 中银理财门户公开接口 `bocwm.cn`：中银理财自营产品，可取完整历史
 - 中国银行官网「当日代销理财产品净值」`bankofchina.com`：代销产品（招银/交银/光大/汇华/信银等），仅公布当日值，逐日累积
 
+## 版本快照与回退
+
+当前稳定版本已打 Git 标签 **`v1.0-list-view`**（对应 21 产品 + 产品列表视图，含当日净值、当日万份收益、7日/14日日均万份收益、成立以来年化）。
+
+若后续修改不满意，可随时退回此版本：
+
+```bash
+# 方式 A：只查看旧版本（不改动当前文件）
+git show v1.0-list-view:index.html
+
+# 方式 B：把本地工作区完全恢复到 v1.0（会丢弃之后未提交的改动）
+git checkout main
+git reset --hard v1.0-list-view
+
+# 方式 C：连线上 GitHub 一起回退（推送后线上页面也恢复，需 force push）
+git push --force origin v1.0-list-view:main
+```
+
+也可在 GitHub 网页操作：进入仓库 **Tags → v1.0-list-view → Browse files** 下载当时的完整文件，或在 **Commits** 里对某次提交点 `Revert`。
+
+> `v1.0-list-view` 是永久快照，不会因为后续任何改动而消失。
+
 ## 免责声明
 
 数据来自公开渠道，仅供个人跟踪参考，不构成投资建议。理财产品过往业绩不代表未来表现，投资需谨慎。
