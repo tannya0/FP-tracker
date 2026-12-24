@@ -68,6 +68,54 @@ def init_db():
     return conn
 
 
+def compute_metrics(records):
+    """基于净值序列计算列表展示指标。
+
+    当日万份收益 = (今日单位净值 - 上期单位净值) × 10000
+      —— 等价于持有 1 万份当日赚取的金额，是净值型产品折算万份收益的通用口径。
+    7日/14日日均万份收益 = 最近 7 / 14 个估值日的「当日万份收益」算术平均。
+    年化 = 成立以来年化收益率（复合年化 CAGR）= (最新净值/首期净值)^(365/自然日数) - 1，
+      单位 %；需至少 7 个自然日，避免新加入产品样本不足导致数值失真。
+    数据不足（如新加入的代销产品只有 1~2 期）时对应字段为 None。
+    """
+    recs = sorted(records, key=lambda x: x["date"])
+    daily = []  # [(date, 当日万份收益)]
+    for i in range(1, len(recs)):
+        prev, cur = recs[i - 1]["nav"], recs[i]["nav"]
+        if prev:
+            daily.append((recs[i]["date"], (cur - prev) * 10000))
+
+    def avg_n(n):
+        if len(daily) < n:
+            return None
+        return sum(v for _, v in daily[-n:]) / n
+
+    wanfen = daily[-1][1] if daily else None
+    a7 = avg_n(7)
+    a14 = avg_n(14)
+
+    # 成立以来年化（CAGR）
+    annual = None
+    if len(recs) >= 2 and recs[0]["nav"] and recs[-1]["nav"]:
+        try:
+            d1 = datetime.date.fromisoformat(recs[0]["date"][:10])
+            d2 = datetime.date.fromisoformat(recs[-1]["date"][:10])
+            days = (d2 - d1).days
+            if days >= 7:
+                annual = ((recs[-1]["nav"] / recs[0]["nav"]) ** (365 / days) - 1) * 100
+        except (ValueError, ZeroDivisionError):
+            pass
+
+    return {
+        "nav": recs[-1]["nav"] if recs else None,
+        "date": recs[-1]["date"] if recs else None,
+        "wanfen": round(wanfen, 4) if wanfen is not None else None,
+        "avg7": round(a7, 4) if a7 is not None else None,
+        "avg14": round(a14, 4) if a14 is not None else None,
+        "annual": round(annual, 2) if annual is not None else None,
+    }
+
+
 def save_records(conn, code, name, source, records):
     """写入历史库，同日同产品去重（后写覆盖）。"""
     rows = [(code, r["date"], r["nav"], r.get("cum", r["nav"]), name, source)
@@ -249,6 +297,7 @@ def main():
             "name": name or db_name or code,
             "source": source or db_source,
             "count": len(records),
+            "metrics": compute_metrics(records),
             "records": records,
         })
         last = records[-1] if records else {}

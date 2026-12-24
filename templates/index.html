@@ -54,6 +54,36 @@
     border:none;background:none;cursor:pointer;padding:2px 5px}
   .card .del:hover{color:var(--up)}
   .up{color:var(--up)} .down{color:var(--down)} .flat{color:var(--sub)}
+  .viewsw{display:inline-flex;gap:3px;background:#eef0f3;padding:3px;border-radius:8px;margin-left:auto}
+  .viewsw button{border:none;background:transparent;padding:5px 12px;border-radius:6px;font-size:12px;
+    color:var(--sub);cursor:pointer;transition:.15s;font-weight:500}
+  .viewsw button.active{background:#fff;color:var(--brand);box-shadow:0 1px 4px rgba(0,0,0,.08);font-weight:650}
+  .tableWrap{background:var(--card);border-radius:12px;padding:4px 0;box-shadow:var(--shadow);
+    border:1px solid var(--line);margin-bottom:20px;overflow-x:auto}
+  .tbl{width:100%;border-collapse:collapse;font-size:12.5px;min-width:960px}
+  .tbl th{background:#fafbfd;color:var(--sub);font-weight:600;font-size:11.5px;text-align:right;
+    padding:11px 14px;white-space:nowrap;border-bottom:1px solid var(--line);cursor:pointer;user-select:none}
+  .tbl th:first-child,.tbl th:nth-child(2){text-align:left}
+  .tbl th:hover{color:var(--brand)}
+  .tbl th.sorted{color:var(--brand)}
+  .tbl th .arr{font-size:9px;opacity:.55;margin-left:3px}
+  .tbl th.sorted .arr{opacity:1}
+  .tbl td{padding:10px 14px;text-align:right;border-bottom:1px solid var(--line);
+    font-variant-numeric:tabular-nums;white-space:nowrap}
+  .tbl td:first-child,.tbl td:nth-child(2){text-align:left}
+  .tbl tbody tr{cursor:pointer;transition:.12s}
+  .tbl tbody tr:hover{background:#fafbfd}
+  .tbl tbody tr.active{background:#fdeaed}
+  .tbl tbody tr.active td:first-child{box-shadow:inset 3px 0 0 var(--brand)}
+  .tbl tbody tr:last-child td{border-bottom:none}
+  .tbl .tname{font-weight:600;color:var(--text);max-width:340px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .tbl .tcode{font-size:10.5px;color:var(--sub);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;margin-top:2px}
+  .tbl .src{font-size:10px;padding:2px 8px;border-radius:10px;background:#f0f2f5;color:var(--sub)}
+  .tbl .src.a{background:#fdeaed;color:var(--brand)}
+  .tbl .num{font-weight:650}
+  .tbl .na{color:#c4c9d0;font-weight:400}
+  .tbl .date{color:var(--sub);font-size:11.5px}
+  .tbl-foot{padding:9px 16px;font-size:11px;color:var(--sub);border-top:1px dashed var(--line);line-height:1.6}
   .panel{background:var(--card);border-radius:12px;padding:20px;box-shadow:var(--shadow);border:1px solid var(--line)}
   .panel h2{font-size:16px;margin-bottom:4px}
   .panel .sub{font-size:12px;color:var(--sub);margin-bottom:16px}
@@ -87,9 +117,16 @@
     <span class="hint">添加后自动识别来源并抓取历史</span>
   </div>
 
-  <div class="filterbar" id="filterbar"></div>
+  <div class="filterbar">
+    <div id="filterbar" style="display:flex;gap:8px;flex-wrap:wrap"></div>
+    <div class="viewsw" id="viewsw">
+      <button class="active" data-v="table" onclick="setView('table')">☰ 列表</button>
+      <button data-v="card" onclick="setView('card')">▦ 卡片</button>
+    </div>
+  </div>
 
-  <div class="cards" id="cards"></div>
+  <div class="tableWrap" id="tableWrap"></div>
+  <div class="cards" id="cards" style="display:none"></div>
 
   <div class="panel">
     <h2 id="ptitle">净值走势</h2>
@@ -112,6 +149,9 @@ let DATA = {products:[]};
 let current = 0;
 let filter = 'all';
 let chart = null;
+let viewMode = 'table';
+let sortKey = 'code';
+let sortDir = 1;
 const RANGE = 120;
 
 const fmtPct = v => (v >= 0 ? '+' : '') + (v * 100).toFixed(2) + '%';
@@ -131,7 +171,7 @@ async function loadData(){
     document.getElementById('cnt').textContent = DATA.products.length;
     if(current >= DATA.products.length) current = 0;
     renderFilter();
-    renderCards();
+    renderAll();
     drawChart();
   }catch(e){
     document.getElementById('cards').innerHTML='<div class="loading">数据加载失败：'+e.message+'</div>';
@@ -146,7 +186,74 @@ function renderFilter(){
     </div>`).join('');
 }
 
-function setFilter(s){ filter=s; renderFilter(); renderCards(); if(current>=visible().length) current=0; }
+function setFilter(s){ filter=s; current=0; renderFilter(); renderAll(); drawChart(); }
+function setView(v){
+  viewMode=v;
+  document.querySelectorAll('#viewsw button').forEach(b=>b.classList.toggle('active',b.dataset.v===v));
+  document.getElementById('tableWrap').style.display = v==='table' ? '' : 'none';
+  document.getElementById('cards').style.display = v==='card' ? '' : 'none';
+  renderAll();
+}
+function sortBy(k){
+  if(sortKey===k) sortDir=-sortDir;
+  else { sortKey=k; sortDir=1; }
+  renderTable();
+}
+function renderAll(){ if(viewMode==='table') renderTable(); else renderCards(); }
+function fmtSigned(v,dec){
+  if(v===null||v===undefined||isNaN(v)) return '<span class="na">—</span>';
+  return (v>=0?'+':'')+Number(v).toFixed(dec);
+}
+function tblSortVal(p,k){
+  const m=p.metrics||{};
+  if(k==='name') return p.name;
+  if(k==='code') return p.code;
+  if(k==='source') return p.source;
+  if(k==='date') return m.date||'';
+  return m[k];
+}
+function renderTable(){
+  let list=visible().slice();
+  const s=sortKey, d=sortDir;
+  list.sort((a,b)=>{
+    const va=tblSortVal(a,s), vb=tblSortVal(b,s);
+    if(va===null||va===undefined) return 1;
+    if(vb===null||vb===undefined) return -1;
+    if(typeof va==='string') return va.localeCompare(vb,'zh')*d;
+    return (va-vb)*d;
+  });
+  const cols=[
+    ['name','产品名称 / 代码'],['source','来源'],
+    ['nav','当日净值'],['wanfen','当日万份收益'],
+    ['avg7','7日日均万份收益'],['avg14','14日日均万份收益'],
+    ['annual','年化（成立以来）'],['date','最新日期']
+  ];
+  if(!list.length){ document.getElementById('tableWrap').innerHTML='<div class="empty">暂无产品，请在上方添加</div>'; return; }
+  const head=cols.map(([k,label])=>{
+    const active=sortKey===k;
+    const arrow=active?(sortDir>0?'▲':'▼'):'⇅';
+    return `<th class="${active?'sorted':''}" onclick="sortBy('${k}')">${label}<span class="arr">${arrow}</span></th>`;
+  }).join('');
+  const selCode=(visible()[current]||{}).code;
+  const rows=list.map(p=>{
+    const m=p.metrics||{};
+    const isA=p.source==='中银理财';
+    const wf=m.wanfen, a7=m.avg7, a14=m.avg14, ann=m.annual;
+    return `<tr class="${p.code===selCode?'active':''}" onclick="selectByCode('${p.code}')">
+      <td><div class="tname" title="${p.name}">${p.name}</div><div class="tcode">${p.code}</div></td>
+      <td><span class="src ${isA?'a':''}">${p.source}</span></td>
+      <td class="num">${m.nav!=null?Number(m.nav).toFixed(4):'<span class="na">—</span>'}</td>
+      <td class="num ${cls(wf||0)}">${fmtSigned(wf,4)}</td>
+      <td class="num ${cls(a7||0)}">${fmtSigned(a7,4)}</td>
+      <td class="num ${cls(a14||0)}">${fmtSigned(a14,4)}</td>
+      <td class="num ${cls(ann||0)}">${ann!=null?fmtSigned(ann,2)+'%':'<span class="na">—</span>'}</td>
+      <td class="date">${m.date||'-'}</td>
+    </tr>`;
+  }).join('');
+  document.getElementById('tableWrap').innerHTML=
+    `<table class="tbl"><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table>`+
+    `<div class="tbl-foot">万份收益单位：元/万份，按「(今日净值−上期净值)×10000」折算；7日/14日日均万份收益为对应估值日算术平均；年化为成立以来复合年化。点表头排序，点行切换下方走势图。涨红跌绿。</div>`;
+}
 
 function visible(){
   return filter==='all' ? DATA.products : DATA.products.filter(p=>p.source===filter);
@@ -178,7 +285,11 @@ function renderCards(){
 }
 
 function selectProduct(i){
-  current=i; renderCards(); drawChart();
+  current=i; renderAll(); drawChart();
+}
+function selectByCode(code){
+  const idx=visible().findIndex(p=>p.code===code);
+  if(idx>=0) selectProduct(idx);
 }
 
 async function addProduct(){

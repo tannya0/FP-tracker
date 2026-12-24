@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-24 21:09:45",
+  "updated_at": "2026-12-24 21:45:22",
   "source_note": "源A=中银理财门户API；源B=中行官网当日代销净值（逐日累积）",
   "products": [
     {
@@ -7,6 +7,14 @@
       "name": "中银理财-ESG优享固收14天持有期",
       "source": "中银理财",
       "count": 414,
+      "metrics": {
+        "nav": 1.053219,
+        "date": "2026-12-22",
+        "wanfen": -0.75,
+        "avg7": -5.8914,
+        "avg14": -2.2107,
+        "annual": 2.83
+      },
       "records": [
         {
           "date": "2025-04-11",
@@ -2085,6 +2093,14 @@
       "name": "中银理财-稳富纯债60天持有期1号",
       "source": "中银理财",
       "count": 72,
+      "metrics": {
+        "nav": 1.006941,
+        "date": "2026-12-22",
+        "wanfen": 0.2,
+        "avg7": 0.3229,
+        "avg14": 0.6643,
+        "annual": 2.33
+      },
       "records": [
         {
           "date": "2026-09-04",
@@ -2453,6 +2469,14 @@
       "name": "中银理财-稳富中短久期14天持有期2号",
       "source": "中银理财",
       "count": 131,
+      "metrics": {
+        "nav": 1.026326,
+        "date": "2026-12-22",
+        "wanfen": 0.24,
+        "avg7": 3.1157,
+        "avg14": 5.8129,
+        "annual": 5.03
+      },
       "records": [
         {
           "date": "2026-06-12",
@@ -3116,6 +3140,14 @@
       "name": "中银理财-稳富固收增强打新策略14天持有期2号",
       "source": "中银理财",
       "count": 43,
+      "metrics": {
+        "nav": 1.002674,
+        "date": "2026-12-22",
+        "wanfen": 2.85,
+        "avg7": 0.9314,
+        "avg14": 2.1064,
+        "annual": 1.6
+      },
       "records": [
         {
           "date": "2026-10-23",
@@ -3339,6 +3371,14 @@
       "name": "中银理财-稳富固收增强打新策略14天持有期",
       "source": "中银理财",
       "count": 221,
+      "metrics": {
+        "nav": 1.041341,
+        "date": "2026-12-22",
+        "wanfen": 2.66,
+        "avg7": 0.9243,
+        "avg14": 1.6986,
+        "annual": 4.54
+      },
       "records": [
         {
           "date": "2026-01-23",
@@ -4452,6 +4492,14 @@
       "name": "中银理财-稳富固收增强行业轮动策略14天持有期3号",
       "source": "中银理财",
       "count": 38,
+      "metrics": {
+        "nav": 1.009271,
+        "date": "2026-12-22",
+        "wanfen": 2.35,
+        "avg7": 0.2571,
+        "avg14": 2.2686,
+        "annual": 6.54
+      },
       "records": [
         {
           "date": "2026-10-30",
@@ -4650,6 +4698,14 @@
       "name": "中银理财-稳富固收增强优嘉14天持有期",
       "source": "中银理财",
       "count": 192,
+      "metrics": {
+        "nav": 1.028303,
+        "date": "2026-12-22",
+        "wanfen": 0.24,
+        "avg7": 1.5443,
+        "avg14": 1.885,
+        "annual": 3.65
+      },
       "records": [
         {
           "date": "2026-03-13",
@@ -5618,6 +5674,14 @@
       "name": "招银理财招睿增利（指南针）30天持有期3号固定收益类理财计划",
       "source": "中行代销",
       "count": 2,
+      "metrics": {
+        "nav": 1.0103,
+        "date": "2026-12-22",
+        "wanfen": 2.0,
+        "avg7": null,
+        "avg14": null,
+        "annual": null
+      },
       "records": [
         {
           "date": "2026-12-17",
@@ -5636,6 +5700,14 @@
       "name": "招银理财招睿颐养丰润特别款90天持有期5号固收类理财计划",
       "source": "中行代销",
       "count": 2,
+      "metrics": {
+        "nav": 1.0023,
+        "date": "2026-12-22",
+        "wanfen": -6.0,
+        "avg7": null,
+        "avg14": null,
+        "annual": null
+      },
       "records": [
         {
           "date": "2026-12-17",
@@ -5654,6 +5726,14 @@
       "name": "交银理财稳享灵动慧利日日开35号理财产品",
       "source": "中行代销",
       "count": 2,
+      "metrics": {
+        "nav": 1.0128,
+        "date": "2026-12-23",
+        "wanfen": 9.0,
+        "avg7": null,
+        "avg14": null,
+        "annual": null
+      },
       "records": [
         {
           "date": "2026-12-18",
@@ -5672,6 +5752,14 @@
       "name": "交银理财稳享灵动慧利日日开18号理财产品",
       "source": "中行代销",
       "count": 2,
+      "metrics": {
+        "nav": 1.0055,
+        "date": "2026-12-23",
+        "wanfen": 2.0,
+        "avg7": null,
+        "avg14": null,
+        "annual": null
+      },
       "records": [
         {
           "date": "2026-12-18",
@@ -5690,6 +5778,14 @@
       "name": "交银理财稳享灵动慧利日开57号（14天持有期）理财产品",
       "source": "中行代销",
       "count": 2,
+      "metrics": {
+        "nav": 1.003,
+        "date": "2026-12-22",
+        "wanfen": -1.0,
+        "avg7": null,
+        "avg14": null,
+        "annual": null
+      },
       "records": [
         {
           "date": "2026-12-17",
@@ -5708,6 +5804,14 @@
       "name": "信银理财安盈象固收稳利青绿共绘ESG一个月持有期25号理财产品",
       "source": "中行代销",
       "count": 2,
+      "metrics": {
+        "nav": 1.0102,
+        "date": "2026-12-23",
+        "wanfen": 3.0,
+        "avg7": null,
+        "avg14": null,
+        "annual": null
+      },
       "records": [
         {
           "date": "2026-12-18",
@@ -5726,6 +5830,14 @@
       "name": "阳光金增利稳健天天购24号（30天最低持有）D",
       "source": "中行代销",
       "count": 2,
+      "metrics": {
+        "nav": 1.0466,
+        "date": "2026-12-23",
+        "wanfen": 14.0,
+        "avg7": null,
+        "avg14": null,
+        "annual": null
+      },
       "records": [
         {
           "date": "2026-12-18",
@@ -5744,6 +5856,14 @@
       "name": "阳光金增利稳健天天购42号（14天最低持有）D",
       "source": "中行代销",
       "count": 2,
+      "metrics": {
+        "nav": 1.0104,
+        "date": "2026-12-23",
+        "wanfen": 1.0,
+        "avg7": null,
+        "avg14": null,
+        "annual": null
+      },
       "records": [
         {
           "date": "2026-12-18",
@@ -5762,6 +5882,14 @@
       "name": "阳光金增利稳健天天购87号（7天最低持有）D",
       "source": "中行代销",
       "count": 2,
+      "metrics": {
+        "nav": 1.0085,
+        "date": "2026-12-23",
+        "wanfen": 2.0,
+        "avg7": null,
+        "avg14": null,
+        "annual": null
+      },
       "records": [
         {
           "date": "2026-12-18",
@@ -5780,6 +5908,14 @@
       "name": "汇华理财-时间朋友7天最短持有固收类理财产品134期",
       "source": "中行代销",
       "count": 2,
+      "metrics": {
+        "nav": 1.0062,
+        "date": "2026-12-23",
+        "wanfen": 6.0,
+        "avg7": null,
+        "avg14": null,
+        "annual": null
+      },
       "records": [
         {
           "date": "2026-12-18",
@@ -5798,6 +5934,14 @@
       "name": "汇华理财-时间朋友7天最短持有固收类理财产品162期",
       "source": "中行代销",
       "count": 2,
+      "metrics": {
+        "nav": 1.0067,
+        "date": "2026-12-23",
+        "wanfen": 4.0,
+        "avg7": null,
+        "avg14": null,
+        "annual": null
+      },
       "records": [
         {
           "date": "2026-12-18",
@@ -5816,6 +5960,14 @@
       "name": "汇华理财-时间朋友7天最短持有固收类理财产品168期",
       "source": "中行代销",
       "count": 2,
+      "metrics": {
+        "nav": 1.0064,
+        "date": "2026-12-23",
+        "wanfen": 4.0,
+        "avg7": null,
+        "avg14": null,
+        "annual": null
+      },
       "records": [
         {
           "date": "2026-12-18",
@@ -5834,6 +5986,14 @@
       "name": "汇华理财-时间朋友每日开放固收类理财产品163期",
       "source": "中行代销",
       "count": 2,
+      "metrics": {
+        "nav": 1.0042,
+        "date": "2026-12-23",
+        "wanfen": 6.0,
+        "avg7": null,
+        "avg14": null,
+        "annual": null
+      },
       "records": [
         {
           "date": "2026-12-18",
@@ -5852,6 +6012,14 @@
       "name": "汇华理财-时间朋友每日开放固收类理财产品2407期",
       "source": "中行代销",
       "count": 2,
+      "metrics": {
+        "nav": 1.0619,
+        "date": "2026-12-23",
+        "wanfen": 3.0,
+        "avg7": null,
+        "avg14": null,
+        "annual": null
+      },
       "records": [
         {
           "date": "2026-12-18",
