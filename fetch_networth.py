@@ -310,12 +310,12 @@ def main():
         print(f"  源A命中 {len(a_results)} 个，尝试中国理财网拉全历史 {len(need_history)} 个...")
         c_results = fetch_chinawealth(need_history, names_map)
 
-    # 源C 仍未命中的，扫描中行代销当日快照兜底
-    need_daixiao = [c for c in need_history if c not in c_results]
+    # 源B：对所有代销产品扫描中行官网当日快照。
+    # 中国理财网(源C)对个别产品披露滞后，需以中行官网当日净值为准覆盖同日数据。
     b_results = {}
-    if need_daixiao:
-        print(f"  扫描中行代销板块定位剩余 {len(need_daixiao)} 个...")
-        b_results = parse_daixiao_pages(set(need_daixiao))
+    if need_history:
+        print(f"  扫描中行代销板块核对当日快照 {len(need_history)} 个...")
+        b_results = parse_daixiao_pages(set(need_history))
 
     final = []
     for p in products:
@@ -326,14 +326,16 @@ def main():
             fresh, name_a = a_results[code]
             source = "中银理财"
             name = p.get("name") or name_a
-        elif code in c_results:
-            fresh, name_c = c_results[code]
+        elif code in c_results or code in b_results:
+            # 源C 全历史打底，源B 当日快照按日期覆盖（后者更及时准确）
+            c_recs, c_name = c_results.get(code, ([], ""))
+            b_recs, b_name = b_results.get(code, ([], ""))
+            merged = {r["date"]: r for r in c_recs}
+            for r in b_recs:
+                merged[r["date"]] = r
+            fresh = [merged[k] for k in sorted(merged)]
             source = "中行代销"
-            name = p.get("name") or name_c
-        elif code in b_results:
-            fresh, name_b = b_results[code]
-            source = "中行代销"
-            name = p.get("name") or name_b
+            name = p.get("name") or c_name or b_name
         else:
             print(f"  ✗ {code} 未找到数据（检查代码是否正确）")
             continue
