@@ -60,25 +60,35 @@ python3 app.py                 # 访问 http://localhost:8866
 
 ## 版本快照与回退
 
-当前稳定版本已打 Git 标签 **`v1.0-list-view`**（对应 21 产品 + 产品列表视图，含当日净值、当日万份收益、7日/14日日均万份收益、成立以来年化）。
+当前稳定版本为 **`v1.1-full-history-auto`**，包含：
 
-若后续修改不满意，可随时退回此版本：
+- 21 个产品自成立以来完整历史（共 2682 期，源A 中银理财 API + 源C 中国理财网统一披露平台）；
+- 产品列表视图：当日净值、当日万份收益、7日/14日日均万份收益（均非年化）、成立以来年化；
+- 独立静态版 `index.html`（内嵌数据，双击可打开）+ GitHub Pages 公开页；
+- GitHub Actions 每日北京时间 09:30 自动抓取并更新（`daily.yml` + `cryptography`/`pycryptodome` 加密依赖）；
+- 源B 中行官网当日快照覆盖源C 滞后净值，修正 109064V、AF266842G 等代销产品最新净值。
+
+历史稳定快照 **`v1.0-list-view`**（21 产品 + 列表视图，尚未补全代销产品全历史）也一并保留。
+
+若后续修改不满意，可随时退回任一版本（把 `VER` 换成目标标签）：
 
 ```bash
-# 方式 A：只查看旧版本（不改动当前文件）
-git show v1.0-list-view:index.html
+VER=v1.1-full-history-auto   # 或 v1.0-list-view
 
-# 方式 B：把本地工作区完全恢复到 v1.0（会丢弃之后未提交的改动）
+# 方式 A：只查看该版本（不改动当前文件）
+git show $VER:index.html
+
+# 方式 B：把本地工作区完全恢复到该版本（会丢弃之后未提交的改动）
 git checkout main
-git reset --hard v1.0-list-view
+git reset --hard $VER
 
 # 方式 C：连线上 GitHub 一起回退（推送后线上页面也恢复，需 force push）
-git push --force origin v1.0-list-view:main
+git push --force origin $VER:main
 ```
 
-也可在 GitHub 网页操作：进入仓库 **Tags → v1.0-list-view → Browse files** 下载当时的完整文件，或在 **Commits** 里对某次提交点 `Revert`。
+也可在 GitHub 网页操作：进入仓库 **Tags → 对应标签 → Browse files** 下载当时的完整文件，或在 **Commits** 里对某次提交点 `Revert`。
 
-> `v1.0-list-view` 是永久快照，不会因为后续任何改动而消失。
+> 两个标签均为永久快照，不会因为后续任何改动而消失。
 
 ## 免责声明
 
