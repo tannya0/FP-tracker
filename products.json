@@ -1,0 +1,89 @@
+{
+  "_说明": "在此添加你想跟踪的产品代码即可，脚本会自动识别来源（中银理财API / 中行代销快照）。name 可留空，抓取时会自动填充。删除产品只需删掉对应行。",
+  "products": [
+    {
+      "code": "CYQESGYXGS14DA",
+      "name": ""
+    },
+    {
+      "code": "CYQWFCZ60D1A",
+      "name": "中银理财-稳富纯债60天持有期1号"
+    },
+    {
+      "code": "CYQWFZDJQ14D2A",
+      "name": ""
+    },
+    {
+      "code": "CYQWFZQDXCL14D2A",
+      "name": "中银理财-稳富固收增强打新策略14天持有期2号"
+    },
+    {
+      "code": "CYQWFZQDXCL14DA",
+      "name": ""
+    },
+    {
+      "code": "CYQWFZQHYLD14D03A",
+      "name": "中银理财-稳富固收增强行业轮动策略14天持有期3号"
+    },
+    {
+      "code": "CYQWFZQYJ14DA",
+      "name": ""
+    },
+    {
+      "code": "109064V",
+      "name": ""
+    },
+    {
+      "code": "122512D",
+      "name": ""
+    },
+    {
+      "code": "5811226597",
+      "name": ""
+    },
+    {
+      "code": "5811226733",
+      "name": ""
+    },
+    {
+      "code": "5811226814",
+      "name": ""
+    },
+    {
+      "code": "AF266842G",
+      "name": ""
+    },
+    {
+      "code": "EW4944D",
+      "name": ""
+    },
+    {
+      "code": "EW7602D",
+      "name": ""
+    },
+    {
+      "code": "EW8207D",
+      "name": ""
+    },
+    {
+      "code": "PYWJCY134",
+      "name": ""
+    },
+    {
+      "code": "PYWJCY162",
+      "name": ""
+    },
+    {
+      "code": "PYWJCY168",
+      "name": ""
+    },
+    {
+      "code": "PYWJRK163",
+      "name": ""
+    },
+    {
+      "code": "PYWJRK2407",
+      "name": ""
+    }
+  ]
+}

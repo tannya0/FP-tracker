@@ -1,0 +1,58 @@
+# 中行 / 中银理财净值跟踪
+
+自动抓取中国银行自营与代销理财产品净值，累积历史数据，并生成每天动态变化的网页。可配合 GitHub Actions 每天定时更新、GitHub Pages 免费托管，无需常开电脑或服务器。
+
+## 效果
+
+- 跟踪产品可在网页或 `products.json` 中自由增删，自动识别数据来源
+- 中银理财自家产品：一次获取完整历史；中行代销产品：每日快照逐日累积
+- 网页展示净值走势、涨跌统计、迷你走势图，遵循涨红跌绿
+
+## 文件说明
+
+| 文件 | 作用 |
+|---|---|
+| `index.html` | 独立静态网页（内嵌数据快照，双击即可打开）；也是 GitHub Pages 首页 |
+| `fetch_networth.py` | 抓取脚本，多源自动路由 + SQLite 历史累积 + 同步内嵌数据到 `index.html` |
+| `products.json` | 产品清单，**增删产品改这里** |
+| `data/history.db` | 历史净值时序库（SQLite，逐日去重累积） |
+| `data/networth.json` | 网页读取的结构化数据 |
+| `app.py` + `templates/` | 可选：本地 Flask 服务，支持网页上直接增删产品 |
+| `.github/workflows/daily.yml` | 每日定时抓取并自动提交 |
+| `run_daily.sh` | 本地 cron 定时示例 |
+
+## 快速开始
+
+```bash
+pip install -r requirements.txt
+python3 fetch_networth.py      # 抓取并更新 data/ 与 index.html
+```
+
+然后用浏览器打开 `index.html` 即可。如需网页增删产品：
+
+```bash
+python3 app.py                 # 访问 http://localhost:8866
+```
+
+## 添加 / 删除产品
+
+- **方式一**：编辑 `products.json`，在 `products` 数组增删 `{"code": "产品代码", "name": ""}`，再运行 `python3 fetch_networth.py`
+- **方式二**：运行 `python3 app.py` 后在网页顶部输入框添加或点卡片右下角删除
+- 单抓一个产品：`python3 fetch_networth.py --code 产品代码`
+
+## 部署到 GitHub（每天自动更新）
+
+1. 把本仓库 Push 到你的 GitHub 仓库
+2. 仓库 **Settings → Pages → Build and deployment**：Source 选 `Deploy from a branch`，Branch 选 `main` 根目录，保存
+3. 等待 Actions 首次运行（或到 Actions 页手动点 `Run workflow`），之后每天北京时间 09:30 自动抓取并提交，`https://<用户名>.github.io/<仓库名>/` 即是每天动态更新的网页
+
+> 若希望修改定时时间，编辑 `.github/workflows/daily.yml` 中的 `cron`（UTC 时间，北京时间减 8 小时）。
+
+## 数据来源
+
+- 中银理财门户公开接口 `bocwm.cn`：中银理财自营产品，可取完整历史
+- 中国银行官网「当日代销理财产品净值」`bankofchina.com`：代销产品（招银/交银/光大/汇华/信银等），仅公布当日值，逐日累积
+
+## 免责声明
+
+数据来自公开渠道，仅供个人跟踪参考，不构成投资建议。理财产品过往业绩不代表未来表现，投资需谨慎。

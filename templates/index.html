@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>中银理财净值跟踪</title>
+<script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+<style>
+  :root{
+    --bg:#f5f6f8; --card:#fff; --text:#1f2329; --sub:#8a9099;
+    --line:#eef0f3; --up:#e64545; --down:#1aa860; --brand:#c8102e;
+    --shadow:0 2px 12px rgba(0,0,0,.06);
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:var(--bg);color:var(--text);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+    padding:24px;line-height:1.5}
+  .wrap{max-width:1240px;margin:0 auto}
+  header{display:flex;justify-content:space-between;align-items:flex-end;flex-wrap:wrap;gap:12px;margin-bottom:20px}
+  h1{font-size:24px;font-weight:700}
+  h1 span{color:var(--brand)}
+  .meta{color:var(--sub);font-size:13px;margin-top:4px}
+  .meta b{color:var(--text);font-weight:600}
+  .hd-actions{display:flex;gap:8px}
+  .btn{background:var(--brand);color:#fff;border:none;border-radius:8px;
+    padding:9px 16px;font-size:13px;cursor:pointer;transition:.2s;font-weight:500}
+  .btn:hover{opacity:.85}
+  .btn:disabled{opacity:.5;cursor:not-allowed}
+  .btn.ghost{background:#fff;color:var(--text);border:1px solid var(--line)}
+  .addbar{background:var(--card);border-radius:12px;padding:14px 18px;box-shadow:var(--shadow);
+    border:1px solid var(--line);margin-bottom:18px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  .addbar input{flex:1;min-width:220px;padding:9px 12px;border:1px solid var(--line);
+    border-radius:8px;font-size:13px;outline:none}
+  .addbar input:focus{border-color:var(--brand)}
+  .addbar .hint{font-size:12px;color:var(--sub)}
+  .filterbar{display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap}
+  .chip{padding:6px 14px;border-radius:20px;font-size:12px;cursor:pointer;
+    background:#fff;border:1px solid var(--line);color:var(--sub)}
+  .chip.active{background:var(--brand);color:#fff;border-color:var(--brand)}
+  .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(225px,1fr));gap:12px;margin-bottom:20px}
+  .card{background:var(--card);border-radius:12px;padding:14px 16px;box-shadow:var(--shadow);
+    border:1px solid var(--line);cursor:pointer;transition:.2s;position:relative}
+  .card:hover{transform:translateY(-2px)}
+  .card.active{border-color:var(--brand);box-shadow:0 4px 16px rgba(200,16,46,.15)}
+  .card .src{position:absolute;top:12px;right:14px;font-size:10px;padding:2px 7px;border-radius:10px;
+    background:#f0f2f5;color:var(--sub)}
+  .card .src.a{background:#fdeaed;color:var(--brand)}
+  .card .nm{font-size:12px;color:var(--sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+    padding-right:52px;height:18px}
+  .card .nav{font-size:24px;font-weight:700;margin:8px 0 3px}
+  .card .chg{font-size:13px;font-weight:600}
+  .card .date{font-size:11px;color:var(--sub);margin-top:6px}
+  .card .del{position:absolute;bottom:10px;right:12px;font-size:14px;color:#ccc;
+    border:none;background:none;cursor:pointer;padding:2px 5px}
+  .card .del:hover{color:var(--up)}
+  .up{color:var(--up)} .down{color:var(--down)} .flat{color:var(--sub)}
+  .panel{background:var(--card);border-radius:12px;padding:20px;box-shadow:var(--shadow);border:1px solid var(--line)}
+  .panel h2{font-size:16px;margin-bottom:4px}
+  .panel .sub{font-size:12px;color:var(--sub);margin-bottom:16px}
+  #chart{width:100%;height:400px}
+  .stats{display:flex;gap:28px;flex-wrap:wrap;margin-bottom:16px}
+  .stat .k{font-size:12px;color:var(--sub)}
+  .stat .v{font-size:18px;font-weight:700;margin-top:2px}
+  .note{font-size:12px;color:var(--sub);margin-top:16px;line-height:1.8}
+  .loading{text-align:center;color:var(--sub);padding:60px 0}
+  .toast{position:fixed;top:20px;left:50%;transform:translateX(-50%);background:#1f2329;color:#fff;
+    padding:10px 20px;border-radius:8px;font-size:13px;z-index:99;opacity:0;transition:.3s;pointer-events:none}
+  .toast.show{opacity:1}
+  .empty{text-align:center;color:var(--sub);padding:40px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1><span>中银理财</span> 净值跟踪</h1>
+      <div class="meta">数据来源：中银理财门户 API + 中行官网代销净值 ｜ 更新于 <b id="upd">-</b> ｜ 共 <b id="cnt">0</b> 个产品</div>
+    </div>
+    <div class="hd-actions">
+      <button class="btn ghost" onclick="refreshAll()" id="refreshBtn">↻ 立即刷新</button>
+    </div>
+  </header>
+
+  <div class="addbar">
+    <input id="codeInput" placeholder="输入产品代码，如 109064V 或 CYQESGYXGS14DA，回车添加" onkeydown="if(event.key==='Enter')addProduct()">
+    <button class="btn" onclick="addProduct()" id="addBtn">+ 添加产品</button>
+    <span class="hint">添加后自动识别来源并抓取历史</span>
+  </div>
+
+  <div class="filterbar" id="filterbar"></div>
+
+  <div class="cards" id="cards"></div>
+
+  <div class="panel">
+    <h2 id="ptitle">净值走势</h2>
+    <div class="sub" id="psub">点击上方产品卡片切换</div>
+    <div class="stats" id="stats"></div>
+    <div id="chart"></div>
+    <div class="note">
+      <b>数据来源说明：</b><br>
+      · <b>中银理财</b>产品（CYQ/WF 等）来自中银理财门户公开接口，可一次性获取完整历史；<br>
+      · <b>中行代销</b>产品（招银/交银/光大/汇华/信银等）来自中行官网"当日代销理财产品净值"，该板块仅公布当日值，本系统每日定时抓取并累积历史，数据会逐日变全。<br>
+      · 净值数据仅供跟踪参考，不构成投资建议。过往业绩不代表未来表现，投资需谨慎。
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+let DATA = {products:[]};
+let current = 0;
+let filter = 'all';
+let chart = null;
+const RANGE = 120;
+
+const fmtPct = v => (v >= 0 ? '+' : '') + (v * 100).toFixed(2) + '%';
+const cls = v => v > 0 ? 'up' : (v < 0 ? 'down' : 'flat');
+
+function toast(msg){
+  const t=document.getElementById('toast');
+  t.textContent=msg; t.classList.add('show');
+  setTimeout(()=>t.classList.remove('show'), 2600);
+}
+
+async function loadData(){
+  try{
+    const res = await fetch('/api/data?t='+Date.now());
+    DATA = await res.json();
+    document.getElementById('upd').textContent = DATA.updated_at || '-';
+    document.getElementById('cnt').textContent = DATA.products.length;
+    if(current >= DATA.products.length) current = 0;
+    renderFilter();
+    renderCards();
+    drawChart();
+  }catch(e){
+    document.getElementById('cards').innerHTML='<div class="loading">数据加载失败：'+e.message+'</div>';
+  }
+}
+
+function renderFilter(){
+  const srcs = ['all', ...new Set(DATA.products.map(p=>p.source))];
+  document.getElementById('filterbar').innerHTML = srcs.map(s=>
+    `<div class="chip ${filter===s?'active':''}" onclick="setFilter('${s}')">
+      ${s==='all'?'全部 ('+DATA.products.length+')':s+' ('+DATA.products.filter(p=>p.source===s).length+')'}
+    </div>`).join('');
+}
+
+function setFilter(s){ filter=s; renderFilter(); renderCards(); if(current>=visible().length) current=0; }
+
+function visible(){
+  return filter==='all' ? DATA.products : DATA.products.filter(p=>p.source===filter);
+}
+
+function change(p){
+  const r=p.records;
+  if(r.length<2) return 0;
+  const last=r[r.length-1].nav, prev=r[r.length-2].nav;
+  return (last-prev)/prev;
+}
+
+function renderCards(){
+  const list = visible();
+  if(!list.length){ document.getElementById('cards').innerHTML='<div class="empty">暂无产品，请在上方添加</div>'; return; }
+  document.getElementById('cards').innerHTML = list.map((p,i)=>{
+    const last=p.records[p.records.length-1] || {nav:0,date:'-'};
+    const chg=change(p);
+    const isA = p.source==='中银理财';
+    return `<div class="card ${i===current?'active':''}" onclick="selectProduct(${i})">
+      <span class="src ${isA?'a':''}">${p.source}</span>
+      <div class="nm" title="${p.name}">${p.name}</div>
+      <div class="nav">${Number(last.nav).toFixed(4)}</div>
+      <div class="chg ${cls(chg)}">${fmtPct(chg)} <span style="font-size:11px;font-weight:400">较上期</span></div>
+      <div class="date">${p.code} · ${last.date} · ${p.count}期</div>
+      <button class="del" title="删除产品" onclick="event.stopPropagation();removeProduct('${p.code}')">✕</button>
+    </div>`;
+  }).join('');
+}
+
+function selectProduct(i){
+  current=i; renderCards(); drawChart();
+}
+
+async function addProduct(){
+  const inp=document.getElementById('codeInput');
+  const code=inp.value.trim().toUpperCase();
+  if(!code){ toast('请输入产品代码'); return; }
+  const btn=document.getElementById('addBtn');
+  btn.disabled=true; btn.textContent='抓取中…';
+  toast('正在识别并抓取 '+code+' …');
+  try{
+    const res=await fetch('/api/add',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code})});
+    const r=await res.json();
+    if(r.ok){ inp.value=''; toast(`已添加 ${code}（${r.name} · ${r.count}期）`); await loadData(); }
+    else{ toast(r.msg); }
+  }catch(e){ toast('添加失败：'+e.message); }
+  btn.disabled=false; btn.textContent='+ 添加产品';
+}
+
+async function removeProduct(code){
+  if(!confirm('确定停止跟踪 '+code+' 吗？')) return;
+  toast('正在删除…');
+  await fetch('/api/remove',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code})});
+  toast('已删除 '+code); await loadData();
+}
+
+async function refreshAll(){
+  const btn=document.getElementById('refreshBtn');
+  btn.disabled=true; btn.textContent='刷新中…';
+  toast('正在重新抓取所有产品…');
+  try{
+    const res=await fetch('/api/refresh',{method:'POST'});
+    const r=await res.json();
+    toast(r.ok?'刷新完成':'刷新失败：'+r.msg);
+    await loadData();
+  }catch(e){ toast('刷新失败：'+e.message); }
+  btn.disabled=false; btn.textContent='↻ 立即刷新';
+}
+
+function drawChart(){
+  const list=visible();
+  const p=list[current];
+  if(!p){ if(chart) chart.clear(); return; }
+  const r=p.records.slice(-RANGE);
+  document.getElementById('ptitle').textContent=p.name;
+  document.getElementById('psub').textContent=`${p.code} · ${p.source} · 共 ${p.count} 期 · 显示最近 ${r.length} 期`;
+  if(r.length<1){ document.getElementById('stats').innerHTML=''; if(chart)chart.clear(); return; }
+  const last=r[r.length-1], first=r[0];
+  const period=r.length>1?(last.nav-first.nav)/first.nav:0;
+  const max=Math.max(...r.map(x=>x.nav)), min=Math.min(...r.map(x=>x.nav));
+  document.getElementById('stats').innerHTML=`
+    <div class="stat"><div class="k">最新单位净值</div><div class="v">${Number(last.nav).toFixed(4)}</div></div>
+    <div class="stat"><div class="k">区间涨跌</div><div class="v ${cls(period)}">${fmtPct(period)}</div></div>
+    <div class="stat"><div class="k">区间最高</div><div class="v">${max.toFixed(4)}</div></div>
+    <div class="stat"><div class="k">区间最低</div><div class="v">${min.toFixed(4)}</div></div>
+    <div class="stat"><div class="k">最新日期</div><div class="v" style="font-size:15px">${last.date}</div></div>`;
+  if(!chart) chart=echarts.init(document.getElementById('chart'));
+  const showCum = r.some(x=>x.cum!==x.nav);
+  const series=[
+    {name:'单位净值',type:'line',smooth:true,showSymbol:r.length<40,data:r.map(x=>x.nav),
+     lineStyle:{width:2.5,color:'#c8102e'},itemStyle:{color:'#c8102e'},
+     areaStyle:{color:new echarts.graphic.LinearGradient(0,0,0,1,[
+       {offset:0,color:'rgba(200,16,46,.18)'},{offset:1,color:'rgba(200,16,46,0)'}])},
+     markPoint:{data:[{type:'max',name:'最高'},{type:'min',name:'最低'}],symbolSize:36,label:{fontSize:10}}}
+  ];
+  if(showCum) series.push({name:'累计净值',type:'line',smooth:true,showSymbol:false,
+     data:r.map(x=>x.cum),lineStyle:{width:1.5,color:'#e6a23c',type:'dashed'},itemStyle:{color:'#e6a23c'}});
+  chart.setOption({
+    tooltip:{trigger:'axis',backgroundColor:'#fff',borderColor:'#eef0f3',textStyle:{color:'#1f2329'},
+      formatter:ps=>{let s=ps[0].axisValue+'<br>';ps.forEach(x=>s+=x.marker+x.seriesName+'：'+Number(x.value).toFixed(6)+'<br>');return s;}},
+    legend:{data:series.map(s=>s.name),top:0},
+    grid:{left:52,right:20,top:40,bottom:58},
+    xAxis:{type:'category',data:r.map(x=>x.date),boundaryGap:false,
+      axisLabel:{color:'#8a9099',fontSize:11},axisLine:{lineStyle:{color:'#eef0f3'}}},
+    yAxis:{type:'value',scale:true,splitLine:{lineStyle:{color:'#f2f3f5'}},axisLabel:{color:'#8a9099',fontSize:11}},
+    dataZoom:[{type:'inside'},{type:'slider',height:18,bottom:14,borderColor:'#eef0f3',
+      fillerColor:'rgba(200,16,46,.08)',handleStyle:{color:'#c8102e'}}],
+    series
+  },true);
+}
+
+window.addEventListener('resize',()=>chart&&chart.resize());
+loadData();
+</script>
+</body>
+</html>
