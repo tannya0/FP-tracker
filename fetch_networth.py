@@ -1,0 +1,281 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+中行/中银理财净值抓取脚本（多源自动路由 + 历史累积）
+
+数据源：
+  源A 中银理财门户 API  —— 中银理财自家产品（CYQ/WF 等代码），可取全历史
+  源B 中行官网代销快照  —— 代销产品（招银/交银/光大/汇华/信银等），每日快照，逐日累积
+
+用法：
+    python3 fetch_networth.py              # 抓取 products.json 中所有产品
+    python3 fetch_networth.py --code XXXX  # 只抓单个产品（用于添加产品时探测）
+
+产品管理：直接编辑 products.json 的 products 数组即可增删产品。
+输出：data/networth.json（供网页读取）+ data/history.db（SQLite 历史库，逐日累积）
+"""
+
+import json
+import sys
+import time
+import sqlite3
+import argparse
+import datetime
+import concurrent.futures
+from pathlib import Path
+
+try:
+    import requests
+except ImportError:
+    raise SystemExit("请先安装依赖：pip3 install requests")
+
+BASE_DIR = Path(__file__).resolve().parent
+PRODUCTS_FILE = BASE_DIR / "products.json"
+DATA_DIR = BASE_DIR / "data"
+OUT_FILE = DATA_DIR / "networth.json"
+DB_FILE = DATA_DIR / "history.db"
+
+HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                  "(KHTML, like Gecko) Chrome/120.0 Safari/537.36",
+    "Accept-Language": "zh-CN,zh;q=0.9",
+}
+
+# 源A：中银理财门户 API
+BOCWM_API = "https://www.bocwm.cn/webApi/cms/productNetWorth/getNetWorthByCode"
+# 源B：中行官网当日代销理财产品净值（分页静态页）
+DAIXIAO_BASE = "https://www.bankofchina.com/sourcedb/srfd6_2024/"
+DAIXIAO_PAGE_MAX = 75       # 扫描页数上限（覆盖全部产品）
+DAIXIAO_WORKERS = 12        # 并发数
+
+
+# ---------------- 数据库 ----------------
+def init_db():
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(DB_FILE)
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS nav (
+            code TEXT NOT NULL,
+            date TEXT NOT NULL,
+            nav REAL,
+            cum REAL,
+            name TEXT,
+            source TEXT,
+            PRIMARY KEY (code, date)
+        )
+    """)
+    conn.commit()
+    return conn
+
+
+def save_records(conn, code, name, source, records):
+    """写入历史库，同日同产品去重（后写覆盖）。"""
+    rows = [(code, r["date"], r["nav"], r.get("cum", r["nav"]), name, source)
+            for r in records]
+    conn.executemany(
+        "INSERT OR REPLACE INTO nav (code,date,nav,cum,name,source) VALUES (?,?,?,?,?,?)",
+        rows)
+    conn.commit()
+
+
+def load_records(conn, code):
+    cur = conn.execute(
+        "SELECT date,nav,cum,name,source FROM nav WHERE code=? ORDER BY date", (code,))
+    out = []
+    for d, nav, cum, name, source in cur.fetchall():
+        out.append({"date": d, "nav": nav, "cum": cum})
+    name, source = "", ""
+    cur2 = conn.execute("SELECT name,source FROM nav WHERE code=? ORDER BY date DESC LIMIT 1", (code,))
+    row = cur2.fetchone()
+    if row:
+        name, source = row[0] or "", row[1] or ""
+    return out, name, source
+
+
+# ---------------- 源A：中银理财 API ----------------
+def fetch_bocwm(code):
+    """从中银理财门户 API 抓取全历史。返回 (records, name) 或 None。"""
+    h = dict(HEADERS)
+    h.update({"Referer": "https://www.bocwm.cn/", "X-Requested-With": "XMLHttpRequest"})
+    try:
+        r = requests.get(BOCWM_API,
+                         params={"productCode": code, "pageNo": 1, "pageSize": 3000},
+                         headers=h, timeout=30)
+        p = r.json()
+        rows = p.get("data") or []
+        if not rows:
+            return None
+        recs = []
+        for x in rows:
+            d = (x.get("releaseDate") or "")[:10]
+            nav = x.get("shareNetWorth")
+            if not d or nav in (None, ""):
+                continue
+            cum = x.get("cumulativeNetWorth")
+            recs.append({"date": d, "nav": float(nav),
+                         "cum": float(cum) if cum not in (None, "") else float(nav)})
+        dedup = {x["date"]: x for x in recs}
+        recs = [dedup[k] for k in sorted(dedup)]
+        name = next((str(x.get("productName")) for x in rows if x.get("productName")), "")
+        return recs, name
+    except Exception as e:
+        print(f"    [源A] {code} 失败: {e}")
+        return None
+
+
+# ---------------- 源B：中行代销快照 ----------------
+def _scan_page(i):
+    url = DAIXIAO_BASE + ("index.html" if i == 0 else f"index_{i}.html")
+    try:
+        t = requests.get(url, headers=HEADERS, timeout=15).content.decode("utf-8", "ignore")
+        return t
+    except Exception:
+        return ""
+
+
+def parse_daixiao_pages(target_codes):
+    """扫描代销板块所有页，返回 {code: (records, name)}。"""
+    results = {}
+    with concurrent.futures.ThreadPoolExecutor(max_workers=DAIXIAO_WORKERS) as ex:
+        pages = list(ex.map(_scan_page, range(0, DAIXIAO_PAGE_MAX)))
+
+    import re
+    today = datetime.date.today().isoformat()
+    for t in pages:
+        if not t:
+            continue
+        for m in re.finditer(r"<tr[^>]*>(.*?)</tr>", t, re.S):
+            row = m.group(1)
+            cs = [re.sub(r"<[^>]+>", "", x).replace("\xa0", " ").strip()
+                  for x in re.findall(r"<t[dh][^>]*>(.*?)</t[dh]>", row, re.S)]
+            cs = [x for x in cs if x]
+            if len(cs) < 3 or cs[0] not in target_codes:
+                continue
+            code = cs[0]
+            name = cs[1]
+            nav = cs[2]
+            cum = cs[3] if len(cs) > 3 else nav
+            try:
+                navf = float(nav)
+                cumf = float(cum)
+            except ValueError:
+                continue
+            date = today
+            dm = re.search(r"(\d{4}/\d{2}/\d{2})", row)
+            if dm:
+                date = dm.group(1).replace("/", "-")
+            results[code] = ([{"date": date, "nav": navf, "cum": cumf}], name)
+    return results
+
+
+# ---------------- 统一抓取入口 ----------------
+def detect_and_fetch(code, daixiao_cache=None):
+    """自动识别来源并抓取。返回 (records, name, source) 或 None。"""
+    # 先试源A
+    a = fetch_bocwm(code)
+    if a:
+        return a[0], a[1], "中银理财"
+    # 再试源B
+    if daixiao_cache is not None:
+        hit = daixiao_cache.get(code)
+        if hit:
+            return hit[0], hit[1], "中行代销"
+    return None
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--code", help="只抓单个产品（探测用）")
+    args = ap.parse_args()
+
+    cfg = json.loads(PRODUCTS_FILE.read_text(encoding="utf-8"))
+    products = cfg["products"]
+    if args.code:
+        products = [p for p in products if p["code"] == args.code] or [{"code": args.code, "name": ""}]
+
+    codes = [p["code"] for p in products]
+    conn = init_db()
+
+    now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    print(f"=== 开始抓取 {now}，共 {len(codes)} 个产品 ===")
+
+    # 先用源A并发探测，失败的归入源B
+    a_results = {}
+    with concurrent.futures.ThreadPoolExecutor(max_workers=6) as ex:
+        futs = {ex.submit(fetch_bocwm, c): c for c in codes}
+        for fut in concurrent.futures.as_completed(futs):
+            c = futs[fut]
+            try:
+                res = fut.result()
+            except Exception:
+                res = None
+            if res:
+                a_results[c] = res
+
+    need_daixiao = [c for c in codes if c not in a_results]
+    b_results = {}
+    if need_daixiao:
+        print(f"  源A命中 {len(a_results)} 个，扫描代销板块定位 {len(need_daixiao)} 个...")
+        b_results = parse_daixiao_pages(set(need_daixiao))
+
+    final = []
+    for p in products:
+        code = p["code"]
+        source = ""
+        fresh = None
+        if code in a_results:
+            fresh, name_a = a_results[code]
+            source = "中银理财"
+            name = p.get("name") or name_a
+        elif code in b_results:
+            fresh, name_b = b_results[code]
+            source = "中行代销"
+            name = p.get("name") or name_b
+        else:
+            print(f"  ✗ {code} 未找到数据（检查代码是否正确）")
+            continue
+
+        # 名称保护：优先配置 > 本次抓取 > 历史库里已有的名称
+        if not name:
+            old = conn.execute("SELECT name FROM nav WHERE code=? AND name<>'' LIMIT 1",
+                               (code,)).fetchone()
+            name = old[0] if old else ""
+
+        # 累积入库
+        save_records(conn, code, name, source, fresh)
+        records, db_name, db_source = load_records(conn, code)
+        final.append({
+            "code": code,
+            "name": name or db_name or code,
+            "source": source or db_source,
+            "count": len(records),
+            "records": records,
+        })
+        last = records[-1] if records else {}
+        print(f"  ✓ {code:18s} [{source}] {len(records):4d}条 最新 {last.get('date','-')} 净值 {last.get('nav','-')}")
+
+    # 单抓模式（--code）：只更新该产品，其余产品保留原值
+    if args.code and OUT_FILE.exists():
+        try:
+            old_out = json.loads(OUT_FILE.read_text(encoding="utf-8"))
+            merged = {x["code"]: x for x in old_out.get("products", [])}
+            for x in final:
+                merged[x["code"]] = x
+            # 按配置文件顺序排序
+            order = [p["code"] for p in cfg["products"]]
+            final = [merged[c] for c in order if c in merged]
+        except Exception:
+            pass
+
+    output = {
+        "updated_at": now,
+        "source_note": "源A=中银理财门户API；源B=中行官网当日代销净值（逐日累积）",
+        "products": final,
+    }
+    OUT_FILE.write_text(json.dumps(output, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(f"=== 完成，已写入 {OUT_FILE}（{len(final)}/{len(codes)} 个产品）===")
+    conn.close()
+
+
+if __name__ == "__main__":
+    main()
