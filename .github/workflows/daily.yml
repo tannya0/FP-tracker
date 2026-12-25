@@ -8,6 +8,7 @@ on:
     push:
     paths:
       - products.json
+      
   workflow_dispatch:   # 允许在 GitHub 页面手动触发一次
 
 permissions:
