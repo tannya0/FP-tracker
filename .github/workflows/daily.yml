@@ -3,7 +3,8 @@ name: 每日更新中行/中银理财净值
 # cron 为 UTC 时间，北京时间每天 09:30 = UTC 01:30
 on:
   schedule:
-    - cron: '30 1 * * *'
+    - cron: '37 1 * * *'   # 北京 09:37
+    - cron: '13 2 * * *'   # 北京 10:13，兜底
   workflow_dispatch:   # 允许在 GitHub 页面手动触发一次
 
 permissions:
