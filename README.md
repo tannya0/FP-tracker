@@ -81,8 +81,9 @@ python3 app.py                 # 访问 http://localhost:8866
 
 ## 版本快照与回退
 
-当前稳定版本为 **`v1.9-chart-red`**，包含：
+当前稳定版本为 **`v1.10-no-fail`**，包含：
 
+- **工作流健壮性修复**：`daily.yml` 的 `push` 触发加 `branches: [main]`（打标签不再误触发工作流、消除 detached HEAD 失败），提交步骤改 `git push origin HEAD:main` 双保险；
 - **走势图配色修复**：ECharts canvas 不支持 CSS 变量 `var(--brand)`，导致曲线退化为灰色；改为真实色值 `#c8102e`，红色加粗曲线 + 淡红渐变面积 + 最高/最低标注 + 最新点高亮，更清晰醒目；
 - **定时优化**：每天北京时间 09:37 / 20:13 双触发（20:13 覆盖当日傍晚新披露的净值）；
 - **免令牌自动全量抓取**：去掉网页填 GitHub 令牌，改为 `daily.yml` 增加 `push: paths: products.json` 触发——每天定时不变，只要提交 `products.json` 就自动跑一次全部产品（含新产品）的完整历史抓取；网页添加弹窗改为引导去 GitHub 编辑 `products.json`（附直达链接）；
@@ -111,7 +112,7 @@ python3 app.py                 # 访问 http://localhost:8866
 若后续修改不满意，可随时退回任一版本（把 `VER` 换成目标标签）：
 
 ```bash
-VER=v1.9-chart-red          # 或 v1.8-schedule-evening / v1.7-push-trigger / v1.6-track-add / v1.5-metrics / v1.4-search-add / v1.3-holdings / v1.2-share-fix / v1.1-full-history-auto / v1.0-list-view
+VER=v1.10-no-fail           # 或 v1.9-chart-red / v1.8-schedule-evening / v1.7-push-trigger / v1.6-track-add / v1.5-metrics / v1.4-search-add / v1.3-holdings / v1.2-share-fix / v1.1-full-history-auto / v1.0-list-view
 
 # 方式 A：只查看该版本（不改动当前文件）
 git show $VER:index.html
