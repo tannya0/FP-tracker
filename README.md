@@ -65,7 +65,7 @@ python3 app.py                 # 访问 http://localhost:8866
 
 1. 把本仓库 Push 到你的 GitHub 仓库
 2. 仓库 **Settings → Pages → Build and deployment**：Source 选 `Deploy from a branch`，Branch 选 `main` 根目录，保存
-3. 等待 Actions 首次运行（或到 Actions 页手动点 `Run workflow`），之后每天北京时间 09:30 自动抓取并提交，`https://<用户名>.github.io/<仓库名>/` 即是每天动态更新的网页
+3. 等待 Actions 首次运行（或到 Actions 页手动点 `Run workflow`），之后每天北京时间 09:37 / 20:13 自动抓取并提交，`https://<用户名>.github.io/<仓库名>/` 即是每天动态更新的网页
 
 > 若希望修改定时时间，编辑 `.github/workflows/daily.yml` 中的 `cron`（UTC 时间，北京时间减 8 小时）。
 
@@ -83,6 +83,7 @@ python3 app.py                 # 访问 http://localhost:8866
 
 当前稳定版本为 **`v1.7-push-trigger`**，包含：
 
+- **定时优化**：每天北京时间 09:37 / 20:13 双触发（20:13 覆盖当日傍晚新披露的净值）；
 - **免令牌自动全量抓取**：去掉网页填 GitHub 令牌，改为 `daily.yml` 增加 `push: paths: products.json` 触发——每天定时不变，只要提交 `products.json` 就自动跑一次全部产品（含新产品）的完整历史抓取；网页添加弹窗改为引导去 GitHub 编辑 `products.json`（附直达链接）；
 - 以下 `v1.6-track-add` 的全部内容：
 
@@ -100,7 +101,7 @@ python3 app.py                 # 访问 http://localhost:8866
 - 21 个产品自成立以来完整历史（源A 中银理财 API + 源C 中国理财网统一披露平台）；
 - 产品列表视图：当日净值、当日万份收益、7日/14日日均万份收益（均非年化）、成立以来年化；
 - 独立静态版 `index.html`（内嵌数据，双击可打开）+ GitHub Pages 公开页；
-- GitHub Actions 每日北京时间 09:37 / 10:13 双触发自动抓取并更新（`daily.yml` + `cryptography`/`pycryptodome` 加密依赖）；
+- GitHub Actions 每日北京时间 09:37 / 20:13 双触发自动抓取并更新（20:13 覆盖当日傍晚披露的净值，`daily.yml` + `cryptography`/`pycryptodome` 加密依赖）；
 - **份额映射修正**：`chinawealth_map.json` 中 `109064V`、`AF266842G` 使用与中行代销代码一致的份额（而非同产品的 A/B 份额），解决指南针等产品净值偏低的问题；
 - 源B 中行官网当日快照覆盖源C 同日净值，保证最新一期准确。
 
