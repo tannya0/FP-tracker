@@ -1,10 +1,10 @@
 name: 每日更新中行/中银理财净值
 
-# cron 为 UTC 时间，北京时间每天 09:30 = UTC 01:30
+# cron 为 UTC 时间，北京时间 = UTC + 8
 on:
   schedule:
     - cron: '37 1 * * *'   # 北京 09:37
-    - cron: '13 12 * * *'   # 北京 20:13，兜底
+    - cron: '13 12 * * *'  # 北京 20:13（当日傍晚净值）
   push:
     paths:
       - products.json
