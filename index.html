@@ -946,30 +946,37 @@ function drawChart(){
   }
   if(!chart) chart=echarts.init(document.getElementById('chart'));
   const showCum=r.some(x=>x.cum!==x.nav);
+  const BRAND='#c8102e';   // canvas 不能用 CSS 变量 var(--brand)，必须用真实色值
   const series=[
-    {name:'单位净值',type:'line',smooth:true,showSymbol:false,symbolSize:5,
-     data:r.map(x=>x.nav),lineStyle:{width:2.6,color:'var(--brand)'},itemStyle:{color:'var(--brand)'},
+    {name:'单位净值',type:'line',smooth:true,showSymbol:false,symbolSize:6,
+     data:r.map(x=>x.nav),
+     lineStyle:{width:3,color:BRAND,shadowColor:'rgba(200,16,46,.28)',shadowBlur:8,shadowOffsetY:2},
+     itemStyle:{color:BRAND},
      areaStyle:{color:new echarts.graphic.LinearGradient(0,0,0,1,[
-       {offset:0,color:'rgba(200,16,46,.20)'},{offset:1,color:'rgba(200,16,46,0)'}])},
-     markPoint:{data:[{type:'max',name:'最高'},{type:'min',name:'最低'}],symbolSize:36,label:{fontSize:10}}}
+       {offset:0,color:'rgba(200,16,46,.24)'},{offset:1,color:'rgba(200,16,46,0)'}])},
+     markPoint:{symbolSize:36,label:{fontSize:10},data:[
+       {type:'max',name:'最高'},{type:'min',name:'最低'},
+       {coord:[last.date,last.nav],symbol:'circle',symbolSize:11,
+        itemStyle:{color:BRAND,borderColor:'#fff',borderWidth:2},label:{show:false}}
+     ]}}
   ];
   if(showCum) series.push({name:'累计净值',type:'line',smooth:true,showSymbol:false,
-     data:r.map(x=>x.cum),lineStyle:{width:1.6,color:'#e6a23c',type:'dashed'},itemStyle:{color:'#e6a23c'}});
+     data:r.map(x=>x.cum),lineStyle:{width:1.8,color:'#e6a23c',type:'dashed'},itemStyle:{color:'#e6a23c'}});
   chart.setOption({
-    tooltip:{trigger:'axis',backgroundColor:'#fff',borderColor:'var(--line)',borderWidth:1,
+    tooltip:{trigger:'axis',backgroundColor:'#fff',borderColor:'#eceff5',borderWidth:1,
       padding:[10,14],extraCssText:'box-shadow:0 8px 24px rgba(0,0,0,.1);border-radius:10px;',
-      textStyle:{color:'var(--text)',fontSize:12},
+      textStyle:{color:'#1b2230',fontSize:12},
       formatter:ps=>{let s=`<b>${ps[0].axisValue}</b><br>`;ps.forEach(x=>s+=`${x.marker}${x.seriesName}：<b>${Number(x.value).toFixed(6)}</b><br>`);return s;}},
-    legend:{data:series.map(s=>s.name),top:0,right:10,textStyle:{color:'var(--sub)',fontSize:12}},
+    legend:{data:series.map(s=>s.name),top:0,right:10,textStyle:{color:'#8b95a5',fontSize:12}},
     grid:{left:56,right:22,top:42,bottom:64},
     xAxis:{type:'category',data:r.map(x=>x.date),boundaryGap:false,
-      axisLabel:{color:'var(--sub)',fontSize:11},axisLine:{lineStyle:{color:'var(--line)'}},
+      axisLabel:{color:'#8b95a5',fontSize:11},axisLine:{lineStyle:{color:'#eceff5'}},
       axisTick:{show:false}},
     yAxis:{type:'value',scale:true,splitLine:{lineStyle:{color:'#f0f2f7'}},
-      axisLabel:{color:'var(--sub)',fontSize:11,formatter:v=>v.toFixed(3)}},
-    dataZoom:[{type:'inside'},{type:'slider',height:18,bottom:16,borderColor:'var(--line)',
-      fillerColor:'rgba(200,16,46,.08)',handleStyle:{color:'var(--brand)'},
-      textStyle:{color:'var(--sub)',fontSize:10}}],
+      axisLabel:{color:'#8b95a5',fontSize:11,formatter:v=>v.toFixed(3)}},
+    dataZoom:[{type:'inside'},{type:'slider',height:18,bottom:16,borderColor:'#eceff5',
+      fillerColor:'rgba(200,16,46,.10)',handleStyle:{color:BRAND},
+      textStyle:{color:'#8b95a5',fontSize:10}}],
     series
   },true);
 }
