@@ -16,7 +16,6 @@
 """
 
 import json
-import os
 import sys
 import time
 import sqlite3
@@ -77,6 +76,16 @@ def init_db():
             updated_at TEXT
         )
     """)
+    # 自动解析出的中国理财网映射缓存（新加入跟踪清单的代销产品用来自动定位登记编码/份额）
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS cw_map (
+            code TEXT PRIMARY KEY,
+            reg TEXT,
+            sub TEXT,
+            name TEXT,
+            updated_at TEXT
+        )
+    """)
     # 产品搜索库的「近期净值序列」：让网页上新添加（未进入每日跟踪清单）的产品
     # 也能算当日万份收益 / 7日、14日日均 / 年化。每只产品只留最近 CAT_SERIES_N 期。
     conn.execute("""
@@ -109,6 +118,35 @@ def meta_set(conn, key, value, updated_at=None):
         ts = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S") if updated_at is None else updated_at
         conn.execute("INSERT OR REPLACE INTO meta (key, value, updated_at) VALUES (?,?,?)",
                      (key, value, ts))
+        conn.commit()
+    except Exception:
+        pass
+
+
+def load_cw_map(conn):
+    """读取基准映射文件 + 数据库里的自动解析结果，合并后返回。"""
+    mp = {}
+    if CW_MAP_FILE.exists():
+        try:
+            mp.update(json.loads(CW_MAP_FILE.read_text(encoding="utf-8")))
+        except Exception:
+            pass
+    if conn is not None:
+        try:
+            for code, reg, sub in conn.execute("SELECT code, reg, sub FROM cw_map"):
+                mp.setdefault(code, {"prod_reg_code": reg, "sub_share_code": sub or ""})
+        except Exception:
+            pass
+    return mp
+
+
+def save_cw_map(conn, code, reg, sub, name=""):
+    if conn is None:
+        return
+    try:
+        conn.execute(
+            "INSERT OR REPLACE INTO cw_map (code, reg, sub, name, updated_at) VALUES (?,?,?,?,?)",
+            (code, reg, sub or "", name or "", datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")))
         conn.commit()
     except Exception:
         pass
@@ -342,9 +380,93 @@ def parse_daixiao_pages(target_codes):
 
 
 # ---------------- 源C：中国理财网统一信息披露平台 ----------------
-def fetch_chinawealth(codes, names_map):
-    """按中国理财网登记编码映射拉取自成立以来完整历史。
-    返回 {code: (records, name)}。仅对有映射表的代销产品调用，串行+限流。
+def _name_keys(name):
+    """由产品名称生成若干搜索关键词，用于容错匹配平台名称写法差异。"""
+    keys = []
+
+    def add(k):
+        k = (k or "").strip()
+        if k and k not in keys and len(k) >= 4:
+            keys.append(k)
+
+    add(name)
+    for suf in ("理财产品", "理财计划", "（固定收益类）", "(固定收益类)", "公募"):
+        if name.endswith(suf) and len(name) - len(suf) >= 6:
+            add(name[: -len(suf)])
+    add(name.replace("（", "(").replace("）", ")"))
+    add(name.replace("(", "（").replace(")", "）"))
+    for pre in ("信银理财", "招银理财", "交银理财", "兴银理财", "光大理财", "广银理财",
+                "中银理财", "民生理财", "浦银理财"):
+        if name.startswith(pre):
+            add(name[len(pre):][:12])
+    return keys
+
+
+def resolve_cw_mapping(client, code, name, known_nav=None, known_date=None):
+    """对未收录的代码，自动解析中国理财网登记编码 + 份额。
+
+    返回 (reg, sub) 或 None。校验方式：能拉到净值，且最新净值/日期与中行官网快照吻合。
+    """
+    if not name:
+        return None
+
+    def _ok(hist):
+        if not hist or len(hist) < 3:
+            return False
+        if known_nav is not None:
+            try:
+                if abs(float(hist[-1]["nav"]) - float(known_nav)) > max(0.01 * float(known_nav), 0.02):
+                    return False
+            except Exception:
+                return False
+        if known_date:
+            try:
+                d1 = datetime.date.fromisoformat(str(hist[-1]["date"])[:10])
+                d2 = datetime.date.fromisoformat(str(known_date)[:10])
+                if abs((d1 - d2).days) > 10:
+                    return False
+            except Exception:
+                pass
+        return True
+
+    for key in _name_keys(name):
+        try:
+            d = client.query_json("/product/getProductList", {
+                "orgName": "", "prodName": key, "prodRegCode": "",
+                "pageNum": 1, "pageSize": 20,
+            }, retries=2, retry_wait=5)
+        except Exception:
+            continue
+        lst = (d.get("data") or {}).get("list") or []
+        if not lst:
+            continue
+        # 平台返回行通常只给主份额；同一登记编码下可能还有产品代码对应的份额。
+        # 只接受「份额 == 产品代码」以及「平台只登记单一份额（份额为空）」两种情形，
+        # 绝不拿同系列的其他份额（如 A 份额）冒充，避免净值口径错配。
+        tried = set()
+        for x in lst[:4]:
+            reg = (x.get("prodRegCode") or "").strip()
+            if not reg:
+                continue
+            for sub in (code, ""):
+                if (reg, sub) in tried:
+                    continue
+                tried.add((reg, sub))
+                try:
+                    hist = client.get_net_value_history(reg, sub)
+                except Exception:
+                    continue
+                if _ok(hist):
+                    return reg, sub
+    return None
+
+
+def fetch_chinawealth(codes, names_map, conn=None, b_results=None):
+    """按中国理财网登记编码拉取自成立以来完整历史。
+
+    映射来源：chinawealth_map.json（手工基准）+ history.db 的 cw_map 表（自动解析缓存）。
+    未收录的新代码会尝试按名称自动解析（用中行官网快照的最新净值/日期校验）。
+    返回 {code: (records, name)}。
     """
     if not codes:
         return {}
@@ -354,7 +476,7 @@ def fetch_chinawealth(codes, names_map):
         print(f"  [源C] 模块不可用: {e}")
         return {}
 
-    cw_map = json.loads(CW_MAP_FILE.read_text(encoding="utf-8")) if CW_MAP_FILE.exists() else {}
+    cw_map = load_cw_map(conn)
     results = {}
     try:
         client = ChinaWealthClient()
@@ -364,8 +486,28 @@ def fetch_chinawealth(codes, names_map):
 
     for code in codes:
         entry = cw_map.get(code)
-        if not entry:
-            continue
+        if not entry or not entry.get("prod_reg_code"):
+            # 未收录（多半是刚从网页新加进来的代销产品）：尝试自动解析
+            name = names_map.get(code, "")
+            known = None
+            known_date = None
+            if b_results and code in b_results:
+                recs_b, nm_b = b_results[code]
+                name = name or nm_b
+                if recs_b:
+                    known = recs_b[-1]["nav"]
+                    known_date = recs_b[-1].get("date")
+                if nm_b and not names_map.get(code):
+                    names_map[code] = nm_b
+            resolved = resolve_cw_mapping(client, code, name, known, known_date)
+            if not resolved:
+                print(f"    [源C] {code} 未收录且自动解析失败，回退中行当日快照")
+                time.sleep(1.5)
+                continue
+            reg, sub = resolved
+            save_cw_map(conn, code, reg, sub, name)
+            entry = {"prod_reg_code": reg, "sub_share_code": sub}
+            print(f"    [源C] {code} 自动解析成功 → 登记编码 {reg} / 份额 {sub or '(空)'}")
         reg = entry.get("prod_reg_code")
         sub = entry.get("sub_share_code", "")
         if not reg:
@@ -491,144 +633,17 @@ def fetch_bocwm_catalog(conn=None, force=False):
     return cache
 
 
-def _fetch_bocwm_retry(code, tries=3):
-    """官网接口并发时偶发返回非 JSON（限流），失败退避重试。"""
-    for i in range(tries):
-        res = fetch_bocwm(code)
-        if res and res[0]:
-            return res
-        time.sleep(1.2 + 1.2 * i)
-    return None
-
-
-def _backfill_series(conn, hist, items, budget=300):
-    """给还没有近期序列的产品补历史。
-
-    中银理财系产品（含中行代销的中银理财子份额）用官网单产品接口，快；
-    其他理财子公司的产品用中国理财网披露平台，按产品名精确匹配份额代码后拉取，慢，按时限限量。
-    """
-    started = time.time()
-    today = datetime.date.today().isoformat()
-    stale_short = (datetime.date.today() - datetime.timedelta(days=10)).isoformat()
-    stale_long = (datetime.date.today() - datetime.timedelta(days=30)).isoformat()
-
-    def need(code):
-        h = hist.get(code) or {}
-        pts = h.get("pts") or []
-        if len(pts) >= CAT_SERIES_N - 2 and h.get("annual") is not None:
-            return False
-        tried = h.get("tried") or ""
-        if not tried:
-            return True
-        # 拿到过历史的 10 天后可再补；从来查不到的 30 天后再试，避免反复占用配额
-        return tried <= (stale_long if len(pts) <= 2 else stale_short)
-
-    boc = [c for c, r in sorted(items.items())
-           if (r[2] == "a" or (r[1] or "").startswith("中银理财")) and need(c)]
-    cw = [c for c, r in sorted(items.items())
-          if r[2] == "b" and not (r[1] or "").startswith("中银理财") and need(c)]
-
-    # ---- 中银理财官网接口 ----
-    n_boc = 0
-    boc_deadline = started + budget * 0.6
-    for i in range(0, len(boc), 20):
-        if time.time() > boc_deadline:
-            break
-        chunk = boc[i:i + 20]
-        with concurrent.futures.ThreadPoolExecutor(max_workers=3) as ex:
-            resmap = dict(zip(chunk, ex.map(_fetch_bocwm_retry, chunk)))
-        for code, res in resmap.items():
-            h = hist.setdefault(code, {"pts": [], "annual": None, "n": 0, "tried": ""})
-            if res and res[0]:
-                recs = res[0]
-                h["pts"] = [(r["date"], r["nav"]) for r in recs][-CAT_SERIES_N:]
-                h["annual"] = compute_metrics(recs)["annual"]
-                h["n"] = len(recs)
-            h["tried"] = today
-            n_boc += 1
-
-    # 官网没查到的（含代销的中银理财子份额）交给中国理财网再试一次
-    got = {c for c in boc if (hist.get(c) or {}).get("pts")}
-    cw = cw + [c for c in boc if c not in got]
-
-    # ---- 中国理财网（其他理财子公司）----
-    n_cw = 0
-    if cw and time.time() < started + budget:
-        import threading
-        tls = threading.local()
-
-        def cw_one(code):
-            try:
-                if getattr(tls, "client", None) is None:
-                    from chinawealth_api import ChinaWealthClient
-                    tls.client = ChinaWealthClient()
-                client = tls.client
-            except Exception:
-                return code, [], None, 0
-            name = items[code][1]
-            hit = None
-            try:
-                q = client.query_json("/product/getProductList", {
-                    "orgName": "", "prodName": name, "prodRegCode": "",
-                    "pageNum": 1, "pageSize": 10}, retries=2, retry_wait=4)
-                lst = (q.get("data") or {}).get("list") or []
-                hit = next((x for x in lst
-                            if (x.get("subShareCode") or "").strip() == code), None)
-            except Exception:
-                hit = None
-            pts, annual, n = [], None, 0
-            if hit:
-                try:
-                    hist_list = client.get_net_value_history(hit.get("prodRegCode"), code)
-                except Exception:
-                    hist_list = []
-                if hist_list:
-                    pts = [(r["date"], r["nav"]) for r in hist_list][-CAT_SERIES_N:]
-                    annual = compute_metrics(hist_list)["annual"]
-                    n = len(hist_list)
-            time.sleep(0.6)
-            return code, pts, annual, n
-
-        deadline = started + budget
-        CHUNK = 12
-        for i in range(0, len(cw), CHUNK):
-            if time.time() > deadline:
-                break
-            chunk = cw[i:i + CHUNK]
-            with concurrent.futures.ThreadPoolExecutor(max_workers=3) as ex:
-                for code, pts, annual, n in ex.map(cw_one, chunk):
-                    h = hist.setdefault(code, {"pts": [], "annual": None, "n": 0, "tried": ""})
-                    if pts:
-                        h["pts"] = pts
-                        h["annual"] = annual
-                        h["n"] = n
-                    h["tried"] = today
-                    n_cw += 1
-    if n_boc or n_cw:
-        print(f"  [产品库] 回填历史：中银理财 {n_boc} 只、其他机构 {n_cw} 只")
-    return n_boc + n_cw
-
-
-def build_catalog(output, b_catalog, conn=None, backfill=True, budget=None):
+def build_catalog(output, b_catalog, conn=None):
     """生成网页「添加产品」模糊搜索用的产品库。
 
     每行：[代码, 名称, 来源(a=中银理财/b=中行代销), 最新净值, 净值日期, 登记编码,
            指标[当日万份收益, 7日均, 14日均, 成立以来年化] 或 null, 近期序列点数]
 
     来源：中行官网代销当日快照全量 + 中国理财网中银理财全量清单 + 当前跟踪产品最新值。
-    指标来自 cat_hist 里保存的「近期净值序列」：新加入表格但未进入每日跟踪清单的产品，
-    靠这份序列也能显示万份收益与均线指标；缺历史的产品会在每次运行时自动回填。
+    指标来自 cat_hist 里保存的「近期净值序列」：只在网页本地添加、未加入跟踪清单的产品，
+    靠这份序列（每天追加当日净值）逐步拥有万份收益与均线指标。
     """
-    if budget is None:
-        try:
-            budget = int(os.environ.get("CAT_BACKFILL_BUDGET", "300"))
-        except ValueError:
-            budget = 300
-    cw = {}
-    try:
-        cw = json.loads(CW_MAP_FILE.read_text(encoding="utf-8")) if CW_MAP_FILE.exists() else {}
-    except Exception:
-        cw = {}
+    cw = load_cw_map(conn)
 
     items = {}
     for code, (name, nav, date) in (b_catalog or {}).items():
@@ -650,7 +665,7 @@ def build_catalog(output, b_catalog, conn=None, backfill=True, budget=None):
                        "a" if p.get("source") == "中银理财" else "b",
                        m.get("nav"), (m.get("date") or "")[:10], reg, None, 0]
 
-    # 1) 每次运行都用当日快照补上最新一点
+    # 每次运行都用当日快照补上最新一点（纯本地计算，不发网络请求）
     hist = cat_hist_load(conn)
     for code, row in items.items():
         nav, date = row[3], row[4]
@@ -661,14 +676,7 @@ def build_catalog(output, b_catalog, conn=None, backfill=True, budget=None):
         pts.append((date, float(nav)))
         h["pts"] = sorted(pts)[-CAT_SERIES_N:]
 
-    # 2) 回填缺历史的产品（每天限量，多跑几天补齐）
-    if backfill and conn is not None:
-        try:
-            _backfill_series(conn, hist, items, budget=budget)
-        except Exception as e:
-            print(f"  [产品库] 历史回填异常: {e}")
-
-    # 3) 落库 + 附指标
+    # 落库 + 附指标
     for code, row in items.items():
         h = hist.get(code) or {}
         pts = h.get("pts") or []
@@ -750,17 +758,10 @@ def main():
             if res:
                 a_results[c] = res
 
-    # 源A 未命中的，先走源C（中国理财网统一披露平台，拉自成立以来全历史）
+    # 源A 未命中的先扫源B（中行官网当日快照）：既拿到当日净值，也为源C 的自动解析
+    # 提供「最新净值 + 日期」用于校验；顺带拿到全部在售代销清单，生成网页搜索用的产品库。
     need_history = [c for c in codes if c not in a_results]
     names_map = {p["code"]: p.get("name", "") for p in products}
-    c_results = {}
-    if need_history:
-        print(f"  源A命中 {len(a_results)} 个，尝试中国理财网拉全历史 {len(need_history)} 个...")
-        c_results = fetch_chinawealth(need_history, names_map)
-
-    # 源B：对所有代销产品扫描中行官网当日快照。
-    # 中国理财网(源C)对个别产品披露滞后，需以中行官网当日净值为准覆盖同日数据。
-    # 同时顺带拿到全部在售代销清单，用于生成网页模糊搜索用的产品库。
     b_results = {}
     b_catalog = {}
     if need_history:
@@ -768,6 +769,12 @@ def main():
     b_results, b_catalog = parse_daixiao_pages(set(need_history))
     if need_history:
         print(f"  中行代销在售产品 {len(b_catalog)} 只（产品搜索库用）")
+
+    # 源C：中国理财网统一披露平台，拉自成立以来全历史（新加的代销产品会先自动解析映射）
+    c_results = {}
+    if need_history:
+        print(f"  源A命中 {len(a_results)} 个，尝试中国理财网拉全历史 {len(need_history)} 个...")
+        c_results = fetch_chinawealth(need_history, names_map, conn=conn, b_results=b_results)
 
     final = []
     for p in products:
