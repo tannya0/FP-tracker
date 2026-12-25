@@ -5,6 +5,9 @@ on:
   schedule:
     - cron: '37 1 * * *'   # 北京 09:37
     - cron: '13 2 * * *'   # 北京 10:13，兜底
+    push:
+    paths:
+      - products.json
   workflow_dispatch:   # 允许在 GitHub 页面手动触发一次
 
 permissions:
