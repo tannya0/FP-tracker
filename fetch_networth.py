@@ -65,8 +65,38 @@ def init_db():
             PRIMARY KEY (code, date)
         )
     """)
+    # 键值缓存（例如中银理财产品清单，避免每天重复拉 1700 条）
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS meta (
+            key TEXT PRIMARY KEY,
+            value TEXT,
+            updated_at TEXT
+        )
+    """)
     conn.commit()
     return conn
+
+
+def meta_get(conn, key):
+    try:
+        row = conn.execute("SELECT value, updated_at FROM meta WHERE key=?", (key,)).fetchone()
+        if row:
+            return row[0], row[1] or ""
+    except Exception:
+        pass
+    return None, ""
+
+
+def meta_set(conn, key, value, updated_at=None):
+    if conn is None:
+        return
+    try:
+        ts = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S") if updated_at is None else updated_at
+        conn.execute("INSERT OR REPLACE INTO meta (key, value, updated_at) VALUES (?,?,?)",
+                     (key, value, ts))
+        conn.commit()
+    except Exception:
+        pass
 
 
 def compute_metrics(records):
@@ -182,39 +212,63 @@ def _scan_page(i):
         return ""
 
 
+def _clean_cell(x):
+    import re
+    return re.sub(r"<[^>]+>", "", x).replace("\xa0", " ").strip()
+
+
+def _is_code(s):
+    """产品代码：4~16 位字母数字且至少含一位数字。"""
+    return bool(s) and 4 <= len(s) <= 16 and s.isalnum() and any(c.isdigit() for c in s)
+
+
 def parse_daixiao_pages(target_codes):
-    """扫描代销板块所有页，返回 {code: (records, name)}。"""
+    """扫描代销板块全部页。
+
+    返回 (results, catalog)：
+      results: {code: (records, name)} 仅 target_codes 中命中的产品（含当日净值）
+      catalog: {code: (name, nav, date)} 全量在售产品清单，供网页「模糊搜索」建库
+    """
+    import re
     results = {}
+    catalog = {}
     with concurrent.futures.ThreadPoolExecutor(max_workers=DAIXIAO_WORKERS) as ex:
         pages = list(ex.map(_scan_page, range(0, DAIXIAO_PAGE_MAX)))
 
-    import re
     today = datetime.date.today().isoformat()
     for t in pages:
         if not t:
             continue
         for m in re.finditer(r"<tr[^>]*>(.*?)</tr>", t, re.S):
             row = m.group(1)
-            cs = [re.sub(r"<[^>]+>", "", x).replace("\xa0", " ").strip()
-                  for x in re.findall(r"<t[dh][^>]*>(.*?)</t[dh]>", row, re.S)]
-            cs = [x for x in cs if x]
-            if len(cs) < 3 or cs[0] not in target_codes:
+            # 按列位解析（保留空单元格，避免列错位）
+            cells = [_clean_cell(x) for x in re.findall(r"<t[dh][^>]*>(.*?)</t[dh]>", row, re.S)]
+            if len(cells) < 3:
                 continue
-            code = cs[0]
-            name = cs[1]
-            nav = cs[2]
-            cum = cs[3] if len(cs) > 3 else nav
+            code = cells[0]
+            if not _is_code(code):
+                continue
+            name = cells[1]
+            # 有效数据行：第二列是中文产品名称、第三列是单位净值
+            if not name or not any("\u4e00" <= ch <= "\u9fff" for ch in name):
+                continue
             try:
-                navf = float(nav)
-                cumf = float(cum)
+                navf = float(cells[2])
             except ValueError:
                 continue
             date = today
             dm = re.search(r"(\d{4}/\d{2}/\d{2})", row)
             if dm:
                 date = dm.group(1).replace("/", "-")
+            catalog[code] = (name, navf, date)
+            if code not in target_codes:
+                continue
+            try:
+                cumf = float(cells[3])
+            except (ValueError, IndexError):
+                cumf = navf
             results[code] = ([{"date": date, "nav": navf, "cum": cumf}], name)
-    return results
+    return results, catalog
 
 
 # ---------------- 源C：中国理财网统一信息披露平台 ----------------
@@ -258,6 +312,158 @@ def fetch_chinawealth(codes, names_map):
     return results
 
 
+# ---------------- 产品搜索库（供网页模糊查询） ----------------
+BOCWM_ORG = "中银理财有限责任公司"
+CATALOG_CACHE_KEY = "bocwm_catalog_v1"
+
+
+def fetch_bocwm_catalog(conn=None, force=False):
+    """拉取中银理财全部产品清单（代码/名称/最新净值/登记编码）。
+
+    平台按机构查询最多 50 条/页、约 1700 只，全量刷新需要三十多次请求且频繁
+    503 限流，所以结果缓存在 history.db 的 meta 表里，7 天内不重复拉取。
+    """
+    cached_raw, updated = meta_get(conn, CATALOG_CACHE_KEY) if conn is not None else (None, "")
+    cache = {}
+    if cached_raw:
+        try:
+            cache = json.loads(cached_raw)
+            if updated and (datetime.datetime.now() -
+                            datetime.datetime.strptime(updated[:19], "%Y-%m-%d %H:%M:%S")).days < 7 \
+                    and not force and cache.get("items"):
+                print(f"  [产品库] 中银理财清单沿用缓存（{len(cache['items'])} 只，更新于 {updated}）")
+                return cache
+        except Exception:
+            cache = {}
+
+    try:
+        from chinawealth_api import ChinaWealthClient
+        client = ChinaWealthClient()
+    except Exception as e:
+        print(f"  [产品库] 中银理财清单刷新跳过: {e}")
+        return cache if cache.get("items") else {"items": {}}
+
+    def get_page(page):
+        """平台频繁 503 限流：逐次退避重试，拿不到返回空。"""
+        for attempt in range(6):
+            try:
+                code, txt = client.query("/product/getProductList", {
+                    "orgName": BOCWM_ORG, "prodName": "", "prodRegCode": "",
+                    "pageNum": page, "pageSize": 50,
+                })
+                if code == 200 and txt.lstrip().startswith("{"):
+                    data = (json.loads(txt).get("data") or {})
+                    lst = data.get("list") or []
+                    if lst:
+                        return lst, int(data.get("total") or 0)
+            except Exception:
+                pass
+            time.sleep(3 + attempt * 2)
+        return [], 0
+
+    old_items = (cache.get("items") or {}) if isinstance(cache, dict) else {}
+
+    def take(lst, into):
+        for x in lst:
+            code = (x.get("subShareCode") or "").strip()
+            name = (x.get("prodName") or "").strip()
+            if not code or not name:
+                continue
+            nav = x.get("subShareValue") or x.get("prodNetVal")
+            try:
+                navf = round(float(nav), 6) if nav not in (None, "") else None
+            except (TypeError, ValueError):
+                navf = None
+            into[code] = {
+                "n": name,
+                "nav": navf,
+                "d": (x.get("subShareDate") or "")[:10],
+                "r": (x.get("prodRegCode") or "").strip(),
+            }
+
+    items = {}
+    first, total = get_page(1)
+    if not first:
+        print("  [产品库] 中银理财清单首页多次重试未成功")
+        return cache if cache.get("items") else {"items": {}}
+    take(first, items)
+    max_page = min(45, (total + 49) // 50) if total else 35
+    pages = list(range(2, max_page + 1))
+    tries = {}
+    while pages:
+        page = pages.pop(0)
+        lst, _ = get_page(page)
+        if not lst:
+            tries[page] = tries.get(page, 0) + 1
+            if tries[page] <= 2:
+                pages.append(page)          # 放到队尾，等一会儿再补
+            else:
+                print(f"  [产品库] 中银理财第 {page} 页重试失败，跳过")
+            continue
+        take(lst, items)
+        time.sleep(1.5)
+
+    # 平台按机构分页存在重复行且深度分页有上限（约 27 页 / 1350 条），
+    # 实际能拿到的唯一产品约为 total 的 80%，因此 75% 即视为本次可收工；
+    # 每 7 天刷新一次，缺的由下次刷新与旧缓存合并补齐
+    complete = bool(total) and len(items) >= total * 0.75
+    # 与旧缓存合并：分页偶发缺失时用旧数据补齐，保证清单只增不减
+    merged = dict(old_items)
+    merged.update(items)
+    cache = {"total": total or len(merged), "items": merged}
+    meta_set(conn, CATALOG_CACHE_KEY,
+             json.dumps(cache, ensure_ascii=False, separators=(",", ":")),
+             updated_at=None if complete else "")
+    if complete:
+        print(f"  [产品库] 中银理财清单已刷新：{len(items)} 只")
+    else:
+        print(f"  [产品库] 中银理财清单本次拿到 {len(items)}/{total} 只，并入缓存共 {len(merged)} 只（明日自动补齐）")
+    return cache
+
+
+def build_catalog(output, b_catalog, conn=None):
+    """生成网页「添加产品」模糊搜索用的产品库。
+
+    每行：[产品代码, 产品名称, 来源(a=中银理财/b=中行代销), 最新净值, 净值日期, 登记编码?]
+    来源：中行官网代销当日快照全量 + 中国理财网中银理财全量清单 + 当前跟踪产品最新值。
+    """
+    items = {}
+    for code, (name, nav, date) in (b_catalog or {}).items():
+        items[code] = [code, name, "b", round(nav, 6) if nav is not None else None, date]
+
+    bw = fetch_bocwm_catalog(conn)
+    for code, x in (bw.get("items") or {}).items():
+        row = [code, x.get("n") or code, "a", x.get("nav"), x.get("d") or ""]
+        if x.get("r"):
+            row.append(x["r"])
+        items[code] = row
+
+    # 已跟踪产品以本地数据为准（最新净值/名称更准确）
+    for p in output.get("products", []):
+        code = p["code"]
+        m = p.get("metrics") or {}
+        row = [code, p.get("name") or code,
+               "a" if p.get("source") == "中银理财" else "b",
+               m.get("nav"), (m.get("date") or "")[:10]]
+        old = items.get(code)
+        if old and len(old) > 5:
+            row.append(old[5])
+        items[code] = row
+
+    # 补上映射表里的登记编码（网页显示用）
+    try:
+        cw = json.loads(CW_MAP_FILE.read_text(encoding="utf-8")) if CW_MAP_FILE.exists() else {}
+    except Exception:
+        cw = {}
+    for code, row in items.items():
+        e = cw.get(code)
+        if e and e.get("prod_reg_code") and len(row) < 6:
+            row.append(e["prod_reg_code"])
+
+    rows = sorted(items.values(), key=lambda r: r[0])
+    return {"updated_at": output.get("updated_at"), "count": len(rows), "items": rows}
+
+
 # ---------------- 统一抓取入口 ----------------
 def detect_and_fetch(code, daixiao_cache=None):
     """自动识别来源并抓取。返回 (records, name, source) 或 None。"""
@@ -276,7 +482,26 @@ def detect_and_fetch(code, daixiao_cache=None):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--code", help="只抓单个产品（探测用）")
+    ap.add_argument("--catalog-only", action="store_true",
+                    help="不抓净值，只刷新网页模糊搜索用的产品库")
     args = ap.parse_args()
+
+    if args.catalog_only:
+        conn = init_db()
+        old = {"products": [], "updated_at": ""}
+        if OUT_FILE.exists():
+            try:
+                old = json.loads(OUT_FILE.read_text(encoding="utf-8"))
+            except Exception:
+                pass
+        print("=== 仅刷新产品搜索库 ===")
+        _, b_catalog = parse_daixiao_pages(set())
+        print(f"  中行代销在售产品 {len(b_catalog)} 只")
+        catalog = build_catalog(old, b_catalog, conn=conn)
+        sync_static_html(old, catalog)
+        print(f"=== 完成：产品库 {catalog['count']} 只已嵌入 index.html ===")
+        conn.close()
+        return
 
     cfg = json.loads(PRODUCTS_FILE.read_text(encoding="utf-8"))
     products = cfg["products"]
@@ -312,10 +537,14 @@ def main():
 
     # 源B：对所有代销产品扫描中行官网当日快照。
     # 中国理财网(源C)对个别产品披露滞后，需以中行官网当日净值为准覆盖同日数据。
+    # 同时顺带拿到全部在售代销清单，用于生成网页模糊搜索用的产品库。
     b_results = {}
+    b_catalog = {}
     if need_history:
         print(f"  扫描中行代销板块核对当日快照 {len(need_history)} 个...")
-        b_results = parse_daixiao_pages(set(need_history))
+    b_results, b_catalog = parse_daixiao_pages(set(need_history))
+    if need_history:
+        print(f"  中行代销在售产品 {len(b_catalog)} 只（产品搜索库用）")
 
     final = []
     for p in products:
@@ -380,12 +609,19 @@ def main():
     }
     OUT_FILE.write_text(json.dumps(output, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"=== 完成，已写入 {OUT_FILE}（{len(final)}/{len(codes)} 个产品）===")
-    sync_static_html(output)
+    catalog = None
+    if not args.code:
+        catalog = build_catalog(output, b_catalog, conn=conn)
+        print(f"  ✓ 产品搜索库：{catalog['count']} 只")
+    sync_static_html(output, catalog)
     conn.close()
 
 
-def sync_static_html(output):
-    """把最新数据同步内嵌到独立静态版 index.html，双击打开也能每天更新。"""
+def sync_static_html(output, catalog=None):
+    """把最新数据同步内嵌到独立静态版 index.html，双击打开也能每天更新。
+
+    catalog 为产品搜索库（模糊查询用），传入时才更新对应内嵌块。
+    """
     html_file = BASE_DIR / "index.html"
     if not html_file.exists():
         return
@@ -399,8 +635,17 @@ def sync_static_html(output):
             lambda m: m.group(1) + payload + m.group(2),
             html, count=1, flags=re.S)
         if n:
-            html_file.write_text(new_html, encoding="utf-8")
-            print(f"  ✓ 已同步内嵌数据到 {html_file.name}")
+            html = new_html
+        if catalog is not None:
+            cat_payload = json.dumps(catalog, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
+            new_html, n = re.subn(
+                r'(<script type="application/json" id="catalog-data">).*?(</script>)',
+                lambda m: m.group(1) + cat_payload + m.group(2),
+                html, count=1, flags=re.S)
+            if n:
+                html = new_html
+        html_file.write_text(html, encoding="utf-8")
+        print(f"  ✓ 已同步内嵌数据到 {html_file.name}（{len(html)//1024} KB）")
     except Exception as e:
         print(f"  ✗ 同步静态页失败: {e}")
 
