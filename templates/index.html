@@ -60,15 +60,15 @@
   .viewsw button.active{background:#fff;color:var(--brand);box-shadow:0 1px 4px rgba(0,0,0,.08);font-weight:650}
   .tableWrap{background:var(--card);border-radius:12px;padding:4px 0;box-shadow:var(--shadow);
     border:1px solid var(--line);margin-bottom:20px;overflow-x:auto}
-  .tbl{width:100%;border-collapse:collapse;font-size:12.5px;min-width:960px}
+  .tbl{width:100%;border-collapse:collapse;font-size:12.5px;min-width:1080px}
   .tbl th{background:#fafbfd;color:var(--sub);font-weight:600;font-size:11.5px;text-align:right;
-    padding:11px 14px;white-space:nowrap;border-bottom:1px solid var(--line);cursor:pointer;user-select:none}
+    padding:11px 10px;white-space:nowrap;border-bottom:1px solid var(--line);cursor:pointer;user-select:none}
   .tbl th:first-child,.tbl th:nth-child(2){text-align:left}
   .tbl th:hover{color:var(--brand)}
   .tbl th.sorted{color:var(--brand)}
   .tbl th .arr{font-size:9px;opacity:.55;margin-left:3px}
   .tbl th.sorted .arr{opacity:1}
-  .tbl td{padding:10px 14px;text-align:right;border-bottom:1px solid var(--line);
+  .tbl td{padding:10px 10px;text-align:right;border-bottom:1px solid var(--line);
     font-variant-numeric:tabular-nums;white-space:nowrap}
   .tbl td:first-child,.tbl td:nth-child(2){text-align:left}
   .tbl tbody tr{cursor:pointer;transition:.12s}
@@ -76,7 +76,7 @@
   .tbl tbody tr.active{background:#fdeaed}
   .tbl tbody tr.active td:first-child{box-shadow:inset 3px 0 0 var(--brand)}
   .tbl tbody tr:last-child td{border-bottom:none}
-  .tbl .tname{font-weight:600;color:var(--text);max-width:340px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .tbl .tname{font-weight:600;color:var(--text);max-width:265px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .tbl .tcode{font-size:10.5px;color:var(--sub);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;margin-top:2px}
   .tbl .src{font-size:10px;padding:2px 8px;border-radius:10px;background:#f0f2f5;color:var(--sub)}
   .tbl .src.a{background:#fdeaed;color:var(--brand)}
@@ -84,6 +84,16 @@
   .tbl .na{color:#c4c9d0;font-weight:400}
   .tbl .date{color:var(--sub);font-size:11.5px}
   .tbl-foot{padding:9px 16px;font-size:11px;color:var(--sub);border-top:1px dashed var(--line);line-height:1.6}
+  .tbl-foot .sum{color:var(--text);font-weight:600}
+  .tbl th.act-col,.tbl td.act-col{text-align:center;cursor:default}
+  .tbl th.act-col:hover{color:var(--sub)}
+  .share-input{width:88px;padding:5px 7px;border:1px solid var(--line);border-radius:7px;
+    font-size:12px;text-align:right;font-variant-numeric:tabular-nums;background:#fafbfd;outline:none;transition:.15s}
+  .share-input:focus{border-color:var(--brand);background:#fff;box-shadow:0 0 0 3px rgba(200,16,46,.08)}
+  .share-input::placeholder{color:#c4c9d0}
+  .del-btn{border:none;background:transparent;color:#ccc;cursor:pointer;font-size:14px;
+    width:26px;height:26px;border-radius:7px;transition:.15s;line-height:1}
+  .del-btn:hover{background:#fdeaed;color:var(--brand)}
   .panel{background:var(--card);border-radius:12px;padding:20px;box-shadow:var(--shadow);border:1px solid var(--line)}
   .panel h2{font-size:16px;margin-bottom:4px}
   .panel .sub{font-size:12px;color:var(--sub);margin-bottom:16px}
@@ -154,6 +164,31 @@ let sortKey = 'code';
 let sortDir = 1;
 const RANGE = 120;
 
+// ---- 本地持有份额（仅存本机浏览器，不影响抓取列表）----
+const STORE_KEY = 'fp_tracker_holdings_v1';
+let PREF = {shares:{}};
+function loadPref(){
+  try{
+    const o = JSON.parse(localStorage.getItem(STORE_KEY)||'{}');
+    PREF = {shares:(o.shares&&typeof o.shares==='object')?o.shares:{},
+            removed:Array.isArray(o.removed)?o.removed:[], custom:Array.isArray(o.custom)?o.custom:[]};
+  }catch(e){ PREF = {shares:{},removed:[],custom:[]}; }
+}
+function savePref(){
+  try{
+    const o = JSON.parse(localStorage.getItem(STORE_KEY)||'{}');
+    o.shares = PREF.shares;
+    localStorage.setItem(STORE_KEY, JSON.stringify(o));
+  }catch(e){}
+}
+function getShares(code){ const v=parseFloat(PREF.shares[code]); return isNaN(v)||v<=0 ? 0 : v; }
+// 当日收益（元）= 当日万份收益 × 持有份额 / 10000 = (今净值−上期净值) × 持有份额
+function dayProfit(p){
+  const wf=(p.metrics||{}).wanfen, sh=getShares(p.code);
+  if(wf===null||wf===undefined||isNaN(wf)||sh<=0) return null;
+  return wf*sh/10000;
+}
+
 const fmtPct = v => (v >= 0 ? '+' : '') + (v * 100).toFixed(2) + '%';
 const cls = v => v > 0 ? 'up' : (v < 0 ? 'down' : 'flat');
 
@@ -167,6 +202,7 @@ async function loadData(){
   try{
     const res = await fetch('/api/data?t='+Date.now());
     DATA = await res.json();
+    loadPref();
     document.getElementById('upd').textContent = DATA.updated_at || '-';
     document.getElementById('cnt').textContent = DATA.products.length;
     if(current >= DATA.products.length) current = 0;
@@ -210,6 +246,8 @@ function tblSortVal(p,k){
   if(k==='code') return p.code;
   if(k==='source') return p.source;
   if(k==='date') return m.date||'';
+  if(k==='shares') return getShares(p.code)||null;
+  if(k==='profit') return dayProfit(p);
   return m[k];
 }
 function renderTable(){
@@ -225,20 +263,22 @@ function renderTable(){
   const cols=[
     ['name','产品名称 / 代码'],['source','来源'],
     ['nav','当日净值'],['wanfen','当日万份收益'],
-    ['avg7','7日日均万份收益'],['avg14','14日日均万份收益'],
-    ['annual','年化（成立以来）'],['date','最新日期']
+    ['avg7','7日均万份收益'],['avg14','14日均万份收益'],
+    ['annual','年化(成立以来)'],['shares','持有份额'],
+    ['profit','当日收益(元)'],['date','最新日期']
   ];
   if(!list.length){ document.getElementById('tableWrap').innerHTML='<div class="empty">暂无产品，请在上方添加</div>'; return; }
   const head=cols.map(([k,label])=>{
     const active=sortKey===k;
     const arrow=active?(sortDir>0?'▲':'▼'):'⇅';
     return `<th class="${active?'sorted':''}" onclick="sortBy('${k}')">${label}<span class="arr">${arrow}</span></th>`;
-  }).join('');
+  }).join('')+'<th class="act-col">操作</th>';
   const selCode=(visible()[current]||{}).code;
   const rows=list.map(p=>{
     const m=p.metrics||{};
     const isA=p.source==='中银理财';
     const wf=m.wanfen, a7=m.avg7, a14=m.avg14, ann=m.annual;
+    const sh=getShares(p.code), pr=dayProfit(p);
     return `<tr class="${p.code===selCode?'active':''}" onclick="selectByCode('${p.code}')">
       <td><div class="tname" title="${p.name}">${p.name}</div><div class="tcode">${p.code}</div></td>
       <td><span class="src ${isA?'a':''}">${p.source}</span></td>
@@ -247,12 +287,32 @@ function renderTable(){
       <td class="num ${cls(a7||0)}">${fmtSigned(a7,4)}</td>
       <td class="num ${cls(a14||0)}">${fmtSigned(a14,4)}</td>
       <td class="num ${cls(ann||0)}">${ann!=null?fmtSigned(ann,2)+'%':'<span class="na">—</span>'}</td>
+      <td class="num"><input class="share-input" type="number" min="0" step="any" value="${sh||''}" placeholder="0" data-code="${p.code}" onclick="event.stopPropagation()" oninput="onShareInput(this)" title="填写持有份额（份）"></td>
+      <td class="num ${cls(pr||0)}" id="profit-${p.code}">${pr!=null?fmtSigned(pr,2):'<span class="na">—</span>'}</td>
       <td class="date">${m.date||'-'}</td>
+      <td class="act-col"><button class="del-btn" title="停止跟踪（从抓取列表删除）" onclick="event.stopPropagation();removeProduct('${p.code}')">✕</button></td>
     </tr>`;
   }).join('');
   document.getElementById('tableWrap').innerHTML=
     `<table class="tbl"><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table>`+
-    `<div class="tbl-foot">万份收益单位：元/万份，按「(今日净值−上期净值)×10000」折算；7日/14日日均万份收益为对应估值日算术平均；年化为成立以来复合年化。点表头排序，点行切换下方走势图。涨红跌绿。</div>`;
+    `<div class="tbl-foot">万份收益单位：元/万份，按「(今日净值−上期净值)×10000」折算；<b>当日收益 = (今日净值−上期净值)×持有份额 = 当日万份收益×份额÷10000</b>；7日/14日日均万份收益为对应估值日算术平均；年化为成立以来复合年化。持有份额仅保存在本机浏览器，增删产品会同步修改抓取列表。已设份额产品当日收益合计：<span class="sum" id="daySum">—</span>。点表头排序，点行切换走势图，涨红跌绿。</div>`;
+  updateSum();
+}
+function updateSum(){
+  const el=document.getElementById('daySum'); if(!el) return;
+  let s=0,n=0;
+  DATA.products.forEach(p=>{const pr=dayProfit(p); if(pr!=null){s+=pr;n++;}});
+  el.textContent = n ? (fmtSigned(s,2)+' 元（'+n+' 只）') : '—';
+}
+function onShareInput(inp){
+  const code=inp.dataset.code, v=parseFloat(inp.value);
+  if(isNaN(v)||v<=0) delete PREF.shares[code]; else PREF.shares[code]=v;
+  savePref();
+  const p=DATA.products.find(x=>x.code===code);
+  const cell=document.getElementById('profit-'+code);
+  if(cell&&p){ const pr=dayProfit(p); cell.className='num '+cls(pr||0);
+    cell.innerHTML=pr!=null?fmtSigned(pr,2):'<span class="na">—</span>'; }
+  updateSum();
 }
 
 function visible(){
@@ -271,14 +331,14 @@ function renderCards(){
   if(!list.length){ document.getElementById('cards').innerHTML='<div class="empty">暂无产品，请在上方添加</div>'; return; }
   document.getElementById('cards').innerHTML = list.map((p,i)=>{
     const last=p.records[p.records.length-1] || {nav:0,date:'-'};
-    const chg=change(p);
+    const chg=change(p), pr=dayProfit(p), sh=getShares(p.code);
     const isA = p.source==='中银理财';
     return `<div class="card ${i===current?'active':''}" onclick="selectProduct(${i})">
       <span class="src ${isA?'a':''}">${p.source}</span>
       <div class="nm" title="${p.name}">${p.name}</div>
       <div class="nav">${Number(last.nav).toFixed(4)}</div>
       <div class="chg ${cls(chg)}">${fmtPct(chg)} <span style="font-size:11px;font-weight:400">较上期</span></div>
-      <div class="date">${p.code} · ${last.date} · ${p.count}期</div>
+      <div class="date">${p.code} · ${last.date} · ${sh>0?'份额 '+sh+' · 当日 '+fmtSigned(pr,2)+'元':p.count+'期'}</div>
       <button class="del" title="删除产品" onclick="event.stopPropagation();removeProduct('${p.code}')">✕</button>
     </div>`;
   }).join('');
