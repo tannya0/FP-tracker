@@ -19,6 +19,8 @@
 | `data/history.db` | 历史净值时序库（SQLite，逐日去重累积） |
 | `data/networth.json` | 网页读取的结构化数据 |
 | `app.py` + `templates/` | 可选：本地 Flask 服务，支持网页上直接增删产品 |
+| `add_product.py` | 添加单个产品：写清单 → 抓取 → 校验，失败自动回滚 |
+| `docs/workflows/add-product.yml` | 「在线添加产品」工作流模板（复制到 `.github/workflows/add-product.yml` 生效） |
 | `.github/workflows/daily.yml` | 每日定时抓取并自动提交 |
 | `run_daily.sh` | 本地 cron 定时示例 |
 
@@ -39,7 +41,15 @@ python3 app.py                 # 访问 http://localhost:8866
 
 - **方式一（影响每日抓取列表）**：编辑 `products.json`，在 `products` 数组增删 `{"code": "产品代码", "name": ""}`，再运行 `python3 fetch_networth.py`；或运行 `python3 app.py` 后在网页顶部输入框添加、点行尾/卡片删除按钮删除（走 `/api/add`、`/api/remove`，会真正改动抓取列表并重新抓取）
 - **方式二（仅个人表格视图，静态页/线上页可用）**：在 `index.html`（含 GitHub Pages 公开页）点「＋ 添加产品」或每行「✕」删除，删掉的可用「↺ 恢复已删」找回。此类增删只影响你本机浏览器的显示，不改变每日抓取的产品清单
-- 单抓一个产品：`python3 fetch_networth.py --code 产品代码`
+- **方式三（线上页自动抓取新产品）**：线上页是纯静态页面，浏览器无法直连银行接口。添加时若代码不在净值库中，弹窗会出现「提交在线抓取请求」按钮——点击后跳转到 GitHub 新建 issue（已预填产品代码），点提交即由 Actions 自动抓取名称与自成立以来全部净值并写回仓库，约 1~3 分钟后网页自动刷新出该产品，之后它也会进入每日自动更新清单
+- 命令行添加（自动写入清单 + 自动识别来源 + 抓取）：
+  ```bash
+  python3 add_product.py 109064V     # 抓不到会自动从清单回滚
+  ```
+- 单抓一个产品（不改清单）：`python3 fetch_networth.py --code 产品代码`
+
+> 新产品如何被识别：中银理财自家产品走源A；代销产品先用源B取到名称与当日净值，再按名称到中国理财网自动解析登记编码与**同一份额**（只接受份额代码 = 产品代码，避免拿 A 份额冒充 V 份额）；解析不到时退化为中行当日快照，历史逐日累积。解析结果缓存在 `data/history.db` 的 `cw_map` 表。
+
 
 ## 持有份额与当日收益
 
@@ -57,6 +67,10 @@ python3 app.py                 # 访问 http://localhost:8866
 
 > 若希望修改定时时间，编辑 `.github/workflows/daily.yml` 中的 `cron`（UTC 时间，北京时间减 8 小时）。
 
+### 让「网页添加产品」能自动抓取（可选，一次配置）
+
+线上页添加新产品时，需要仓库里有一个监听 issue 的工作流来抓数据。做法：把 `docs/workflows/add-product.yml` 的内容复制到仓库的 `.github/workflows/add-product.yml`（GitHub 网页 → Add file → Create new file，文件名填 `.github/workflows/add-product.yml`，粘贴后 Commit）。配好之后，在网页「添加产品」里点「提交在线抓取请求」即可自动抓取。
+
 ## 数据来源
 
 三级自动路由，优先取最完整的官方历史：
@@ -69,9 +83,11 @@ python3 app.py                 # 访问 http://localhost:8866
 
 ## 版本快照与回退
 
-当前稳定版本为 **`v1.3-holdings`**，包含：
+当前稳定版本为 **`v1.4-auto-add`**，包含：
 
-- 表格新增「持有份额」可编辑列、「当日收益(元)」列及合计，支持表格内删除/添加产品与恢复，个人配置存浏览器本地（刷新不丢、不影响每日抓取）；
+- 添加产品支持「在线抓取」：输入代码后自动识别名称/来源/净值历史；未收录代码可一键提交抓取请求（GitHub issue → Actions 抓取 → 自动回填），并能自动解析中国理财网的登记编码与份额（`add_product.py` + `cw_map` 缓存）；
+- 以下 `v1.3-holdings` 的全部内容：
+  - 表格新增「持有份额」可编辑列、「当日收益(元)」列及合计，支持表格内删除/添加产品与恢复，个人配置存浏览器本地（刷新不丢、不影响每日抓取）；
 - 以下 `v1.2-share-fix` 的全部内容：
 
 - 21 个产品自成立以来完整历史（源A 中银理财 API + 源C 中国理财网统一披露平台）；
@@ -81,12 +97,12 @@ python3 app.py                 # 访问 http://localhost:8866
 - **份额映射修正**：`chinawealth_map.json` 中 `109064V`、`AF266842G` 使用与中行代销代码一致的份额（而非同产品的 A/B 份额），解决指南针等产品净值偏低的问题；
 - 源B 中行官网当日快照覆盖源C 同日净值，保证最新一期准确。
 
-历史快照 **`v1.2-share-fix`**（份额映射修正，尚未加入持仓收益功能）、**`v1.1-full-history-auto`**（完整历史+每日自动，但含 109064V/AF266842G 份额错配）、**`v1.0-list-view`**（21 产品+列表视图，尚未补全代销产品全历史）也一并保留。
+历史快照 **`v1.3-holdings`**（持仓收益与表格增删）、**`v1.2-share-fix`**（份额映射修正）、**`v1.1-full-history-auto`**（完整历史+每日自动，但含 109064V/AF266842G 份额错配）、**`v1.0-list-view`**（21 产品+列表视图，尚未补全代销产品全历史）也一并保留。
 
 若后续修改不满意，可随时退回任一版本（把 `VER` 换成目标标签）：
 
 ```bash
-VER=v1.3-holdings           # 或 v1.2-share-fix / v1.1-full-history-auto / v1.0-list-view
+VER=v1.4-auto-add           # 或 v1.3-holdings / v1.2-share-fix / v1.1-full-history-auto / v1.0-list-view
 
 # 方式 A：只查看该版本（不改动当前文件）
 git show $VER:index.html

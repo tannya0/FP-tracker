@@ -1,0 +1,115 @@
+name: 添加理财产品并抓取净值
+
+# 两种触发方式：
+# 1) 网页「添加产品」里点“提交在线抓取请求” → 自动新建标题以 [添加产品] 开头的 issue → 本工作流接管
+# 2) 仓库 Actions 页手动 Run workflow，填产品代码
+on:
+  issues:
+    types: [opened]
+  workflow_dispatch:
+    inputs:
+      product_code:
+        description: '产品代码（例如 109064V）'
+        required: true
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: repo-write
+  cancel-in-progress: false
+
+jobs:
+  add:
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.event.issue.title, '[添加产品]')
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出仓库
+        uses: actions/checkout@v4
+
+      - name: 设置 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: 安装依赖
+        run: pip install -r requirements.txt
+
+      - name: 解析产品代码
+        id: parse
+        env:
+          ISSUE_TITLE: ${{ github.event.issue.title }}
+          ISSUE_BODY: ${{ github.event.issue.body }}
+          INPUT_CODE: ${{ inputs.product_code }}
+        run: |
+          python3 - <<'PY'
+          import os, re
+
+          def pick(text):
+              """从文本里挑出最像产品代码的 token：长度 5~16 且至少含一个数字。"""
+              for tok in re.findall(r'[A-Za-z0-9]{5,16}', text or ''):
+                  if any(ch.isdigit() for ch in tok):
+                      return tok.upper()
+              return ''
+
+          code = (os.environ.get('INPUT_CODE') or '').strip().upper()
+          code = code or pick(os.environ.get('ISSUE_TITLE') or '')
+          code = code or pick(os.environ.get('ISSUE_BODY') or '')
+          print(f'识别到产品代码: {code!r}')
+          with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as f:
+              f.write(f'code={code}\n')
+          PY
+
+      - name: 抓取净值
+        id: fetch
+        run: |
+          set -o pipefail
+          python3 add_product.py "${{ steps.parse.outputs.code }}" 2>&1 | tee fetch.log
+
+      - name: 提交数据
+        if: success()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add products.json data/networth.json data/history.db index.html chinawealth_map.json
+          git diff --cached --quiet || git commit -m "feat: 添加产品 ${{ steps.parse.outputs.code }} 并抓取净值"
+          git pull --rebase --autostash origin main || true
+          git push
+
+      - name: 回复并关闭 issue
+        if: always() && github.event_name == 'issues'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const code = '${{ steps.parse.outputs.code }}';
+            let summary = '';
+            try {
+              const log = fs.readFileSync('fetch.log', 'utf8');
+              const m = log.match(/==RESULT== (.+)/);
+              if (m) summary = m[1];
+            } catch (e) {}
+            const ok = String('${{ steps.fetch.outcome }}') === 'success';
+            let body;
+            if (ok) {
+              const parts = summary.split('|');
+              const name = parts[2] || code;
+              const src = parts[3] || '';
+              const cnt = parts[4] || '';
+              body = `✅ 已抓取并加入净值表\n\n- 产品代码：\`${code}\`\n- 产品名称：${name}\n- 数据来源：${src}\n- 净值期数：${cnt}\n\n请回到网页刷新（按 F5），即可在表格中看到该产品，并可填写持有份额。`;
+            } else {
+              body = `❌ 未能抓取 \`${code}\`\n\n可能原因：代码填写有误、该产品尚未公布净值，或官方接口临时不可用。\n\n请核对产品代码后重新添加一次；若该产品是中国银行代销的产品，可稍后再试（官方披露有延迟）。`;
+            }
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+              body: body
+            });
+            await github.rest.issues.update({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+              state: 'closed'
+            });

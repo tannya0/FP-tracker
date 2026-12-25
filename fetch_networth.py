@@ -65,8 +65,47 @@ def init_db():
             PRIMARY KEY (code, date)
         )
     """)
+    # 自动解析出的中国理财网映射缓存（避免每次重复搜索、也免去手工维护映射表）
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS cw_map (
+            code TEXT PRIMARY KEY,
+            reg TEXT,
+            sub TEXT,
+            name TEXT,
+            updated_at TEXT
+        )
+    """)
     conn.commit()
     return conn
+
+
+def load_cw_map(conn):
+    """读取基准映射文件 + 数据库里的自动解析结果，合并后返回。"""
+    mp = {}
+    if CW_MAP_FILE.exists():
+        try:
+            mp.update(json.loads(CW_MAP_FILE.read_text(encoding="utf-8")))
+        except Exception:
+            pass
+    if conn is not None:
+        try:
+            for code, reg, sub in conn.execute("SELECT code, reg, sub FROM cw_map"):
+                mp.setdefault(code, {"prod_reg_code": reg, "sub_share_code": sub or ""})
+        except Exception:
+            pass
+    return mp
+
+
+def save_cw_map(conn, code, reg, sub, name=""):
+    if conn is None:
+        return
+    try:
+        conn.execute(
+            "INSERT OR REPLACE INTO cw_map (code, reg, sub, name, updated_at) VALUES (?,?,?,?,?)",
+            (code, reg, sub or "", name or "", datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")))
+        conn.commit()
+    except Exception:
+        pass
 
 
 def compute_metrics(records):
@@ -218,9 +257,95 @@ def parse_daixiao_pages(target_codes):
 
 
 # ---------------- 源C：中国理财网统一信息披露平台 ----------------
-def fetch_chinawealth(codes, names_map):
-    """按中国理财网登记编码映射拉取自成立以来完整历史。
-    返回 {code: (records, name)}。仅对有映射表的代销产品调用，串行+限流。
+def _name_keys(name):
+    """由产品名称生成若干搜索关键词，用于容错匹配平台名称写法差异。"""
+    keys = []
+
+    def add(k):
+        k = (k or "").strip()
+        if k and k not in keys and len(k) >= 4:
+            keys.append(k)
+
+    add(name)
+    for suf in ("理财产品", "理财计划", "（固定收益类）", "(固定收益类)", "公募"):
+        if name.endswith(suf) and len(name) - len(suf) >= 6:
+            add(name[: -len(suf)])
+    # 括号变体（中行与平台全角/半角写法不一致）
+    add(name.replace("（", "(").replace("）", ")"))
+    add(name.replace("(", "（").replace(")", "）"))
+    # 取主体关键词（去掉公司前缀后前 12 字）
+    for pre in ("信银理财", "招银理财", "交银理财", "兴银理财", "光大理财", "广银理财", "中银理财", "民生理财", "浦银理财"):
+        if name.startswith(pre):
+            add(name[len(pre):][:12])
+    return keys
+
+
+def resolve_cw_mapping(client, code, name, known_nav=None, known_date=None):
+    """对未收录的代码，自动解析中国理财网登记编码 + 份额。
+
+    返回 (reg, sub) 或 None。校验方式：能拉到净值，且最新净值/日期与中行官网快照吻合。
+    """
+    if not name:
+        return None
+
+    def _ok(hist):
+        """用中行官网快照校验：净值差距 1% 以内、日期相差 10 天以内。"""
+        if not hist or len(hist) < 3:
+            return False
+        if known_nav is not None:
+            try:
+                if abs(float(hist[-1]["nav"]) - float(known_nav)) > max(0.01 * float(known_nav), 0.02):
+                    return False
+            except Exception:
+                return False
+        if known_date:
+            try:
+                d1 = datetime.date.fromisoformat(str(hist[-1]["date"])[:10])
+                d2 = datetime.date.fromisoformat(str(known_date)[:10])
+                if abs((d1 - d2).days) > 10:
+                    return False
+            except Exception:
+                pass
+        return True
+
+    for key in _name_keys(name):
+        try:
+            d = client.query_json("/product/getProductList", {
+                "orgName": "", "prodName": key, "prodRegCode": "",
+                "pageNum": 1, "pageSize": 20,
+            }, retries=2, retry_wait=5)
+        except Exception:
+            continue
+        lst = (d.get("data") or {}).get("list") or []
+        if not lst:
+            continue
+        # 平台返回行通常只给主份额；同一登记编码下可能还有产品代码对应的份额。
+        # 只接受「份额 == 产品代码」以及「平台仅登记单一份额（份额为空）」两种情形，
+        # 绝不拿同系列的其他份额（如 A 份额）冒充，避免出现净值口径错配。
+        tried = set()
+        for x in lst[:4]:
+            reg = (x.get("prodRegCode") or "").strip()
+            if not reg:
+                continue
+            for sub in (code, ""):
+                if (reg, sub) in tried:
+                    continue
+                tried.add((reg, sub))
+                try:
+                    hist = client.get_net_value_history(reg, sub)
+                except Exception:
+                    continue
+                if _ok(hist):
+                    return reg, sub
+    return None
+
+
+def fetch_chinawealth(codes, names_map, conn=None, b_results=None):
+    """按中国理财网登记编码拉取自成立以来完整历史。
+
+    映射来源：chinawealth_map.json（手工基准）+ history.db 的 cw_map 表（自动解析缓存）。
+    未收录的新代码会尝试按名称自动解析。
+    返回 {code: (records, name)}。
     """
     if not codes:
         return {}
@@ -230,7 +355,7 @@ def fetch_chinawealth(codes, names_map):
         print(f"  [源C] 模块不可用: {e}")
         return {}
 
-    cw_map = json.loads(CW_MAP_FILE.read_text(encoding="utf-8")) if CW_MAP_FILE.exists() else {}
+    cw_map = load_cw_map(conn)
     results = {}
     try:
         client = ChinaWealthClient()
@@ -240,8 +365,28 @@ def fetch_chinawealth(codes, names_map):
 
     for code in codes:
         entry = cw_map.get(code)
-        if not entry:
-            continue
+        if not entry or not entry.get("prod_reg_code"):
+            # 未收录：尝试自动解析
+            name = names_map.get(code, "")
+            known = None
+            known_date = None
+            if b_results and code in b_results:
+                recs_b, nm_b = b_results[code]
+                name = name or nm_b
+                if recs_b:
+                    known = recs_b[-1]["nav"]
+                    known_date = recs_b[-1].get("date")
+                if nm_b and not names_map.get(code):
+                    names_map[code] = nm_b
+            resolved = resolve_cw_mapping(client, code, name, known, known_date)
+            if not resolved:
+                print(f"    [源C] {code} 未收录且自动解析失败，回退中行当日快照")
+                time.sleep(1.5)
+                continue
+            reg, sub = resolved
+            save_cw_map(conn, code, reg, sub, name)
+            entry = {"prod_reg_code": reg, "sub_share_code": sub}
+            print(f"    [源C] {code} 自动解析成功 → 登记编码 {reg} / 份额 {sub or '(空)'}")
         reg = entry.get("prod_reg_code")
         sub = entry.get("sub_share_code", "")
         if not reg:
@@ -302,20 +447,23 @@ def main():
             if res:
                 a_results[c] = res
 
-    # 源A 未命中的，先走源C（中国理财网统一披露平台，拉自成立以来全历史）
+    # 源A 未命中的，走中国理财网（源C）拉全历史；源B 提供名称与当日净值
     need_history = [c for c in codes if c not in a_results]
     names_map = {p["code"]: p.get("name", "") for p in products}
     c_results = {}
-    if need_history:
-        print(f"  源A命中 {len(a_results)} 个，尝试中国理财网拉全历史 {len(need_history)} 个...")
-        c_results = fetch_chinawealth(need_history, names_map)
 
-    # 源B：对所有代销产品扫描中行官网当日快照。
-    # 中国理财网(源C)对个别产品披露滞后，需以中行官网当日净值为准覆盖同日数据。
+    # 源B：对所有代销产品扫描中行官网当日快照（先跑，为源C 自动解析提供名称与校验收敛值）
     b_results = {}
     if need_history:
-        print(f"  扫描中行代销板块核对当日快照 {len(need_history)} 个...")
+        print(f"  扫描中行代销板块当日快照（源B）核对 {len(need_history)} 个...")
         b_results = parse_daixiao_pages(set(need_history))
+        for c, (recs_b, nm_b) in b_results.items():
+            if nm_b and not names_map.get(c):
+                names_map[c] = nm_b
+
+    if need_history:
+        print(f"  源A命中 {len(a_results)} 个，尝试中国理财网（源C）拉全历史 {len(need_history)} 个...")
+        c_results = fetch_chinawealth(need_history, names_map, conn=conn, b_results=b_results)
 
     final = []
     for p in products:
