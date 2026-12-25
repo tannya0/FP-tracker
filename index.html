@@ -207,7 +207,7 @@
   .panel h2{font-size:17px;font-weight:720;line-height:1.35}
   .panel .sub{font-size:12px;color:var(--sub);margin-top:5px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
   .range{display:flex;gap:4px;background:var(--bg);padding:4px;border-radius:10px}
-  .range button{border:none;background:transparent;padding:6px 13px;border-radius:7px;font-size:12px;
+  .range button{border:none;background:transparent;padding:6px 10px;border-radius:7px;font-size:12px;white-space:nowrap}
     color:var(--sub);cursor:pointer;transition:.15s;font-weight:500}
   .range button.active{background:var(--card);color:var(--brand);box-shadow:0 1px 4px rgba(0,0,0,.08);font-weight:650}
   .stats{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin-bottom:20px;
@@ -270,10 +270,11 @@
         <div class="sub" id="psub">点击上方产品卡片切换</div>
       </div>
       <div class="range" id="range">
-        <button class="active" data-r="60">近60期</button>
-        <button data-r="120">近120期</button>
-        <button data-r="250">近250期</button>
-        <button data-r="0">全部</button>
+        <button class="active" data-r="1m">近1月</button>
+        <button data-r="3m">近3月</button>
+        <button data-r="6m">近6月</button>
+        <button data-r="1y">近一年</button>
+        <button data-r="all">成立以来</button>
       </div>
     </div>
     <div class="stats" id="stats"></div>
@@ -336,7 +337,7 @@ let DATA = {products:[]};
 let current = 0;
 let filter = 'all';
 let keyword = '';
-let rangeN = 60;
+let rangeKey = '1m';
 let chart = null;
 let viewMode = 'table';
 let sortKey = 'code';
@@ -909,19 +910,26 @@ function selectByCode(code){
   if(idx>=0) selectProduct(idx);
 }
 
+const RANGE_DAYS = {'1m':30,'3m':90,'6m':180,'1y':365};
+function sliceByRange(records){
+  const days = RANGE_DAYS[rangeKey];
+  if(!days || !records.length) return records;
+  const last = new Date(records[records.length-1].date + 'T00:00:00').getTime();
+  const cutoff = last - days*86400000;
+  return records.filter(x => new Date(x.date + 'T00:00:00').getTime() >= cutoff);
+}
 document.getElementById('range').addEventListener('click',e=>{
   const b=e.target.closest('button'); if(!b)return;
   document.querySelectorAll('#range button').forEach(x=>x.classList.remove('active'));
   b.classList.add('active');
-  rangeN=parseInt(b.dataset.r)||0;
+  rangeKey=b.dataset.r;
   drawChart();
 });
 
 function drawChart(){
   const p=visible()[current];
   if(!p){ if(chart)chart.clear(); return; }
-  let r=p.records;
-  if(rangeN>0) r=r.slice(-rangeN);
+  let r=sliceByRange(p.records);
   document.getElementById('ptitle').textContent=p.name;
   document.getElementById('psub').innerHTML=`${p.code} · <span class="src ${p.source==='中银理财'?'a':'b'}" style="font-size:10px;padding:2px 8px">${p.source}</span> · 共 ${p.count} 期 · 显示 ${r.length} 期`;
   if(!r.length){
