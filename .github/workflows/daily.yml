@@ -4,7 +4,7 @@ name: 每日更新中行/中银理财净值
 on:
   schedule:
     - cron: '37 1 * * *'   # 北京 09:37
-    - cron: '13 2 * * *'   # 北京 10:13，兜底
+    - cron: '13 12 * * *'   # 北京 20:13，兜底
   push:
     paths:
       - products.json
