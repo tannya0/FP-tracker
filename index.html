@@ -200,26 +200,34 @@
     box-shadow:0 8px 28px rgba(0,0,0,.22);z-index:120;transition:.25s;pointer-events:none}
   .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
 
-  /* Chart panel */
-  .panel{background:var(--card);border-radius:var(--radius);padding:24px 26px;box-shadow:var(--shadow);
-    border:1px solid var(--line)}
-  .panel-head{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap;margin-bottom:18px}
-  .panel h2{font-size:17px;font-weight:720;line-height:1.35}
-  .panel .sub{font-size:12px;color:var(--sub);margin-top:5px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  /* Chart modal */
+  .modal.chartbox{max-width:900px;max-height:92vh;overflow-y:auto;padding:0}
+  .modal.chartbox .hd{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;
+    padding:18px 22px 12px;border-bottom:1px solid var(--line)}
+  .modal.chartbox .hd h2{font-size:17px;font-weight:720;line-height:1.35;margin-bottom:5px}
+  .modal.chartbox .hd .sub{font-size:12px;color:var(--sub);display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .modal.chartbox .close{font-size:30px;font-weight:600;color:#5b6472;line-height:1;cursor:pointer;
+    padding:0 4px;flex-shrink:0;transition:.15s}
+  .modal.chartbox .close:hover{color:var(--brand)}
+  .modal.chartbox .bd{padding:16px 22px 20px}
+  .panel-head{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:16px}
   .range{display:flex;gap:4px;background:var(--bg);padding:4px;border-radius:10px}
-  .range button{border:none;background:transparent;padding:6px 10px;border-radius:7px;font-size:12px;white-space:nowrap}
+  .range button{border:none;background:transparent;padding:6px 10px;border-radius:7px;font-size:12px;white-space:nowrap;
     color:var(--sub);cursor:pointer;transition:.15s;font-weight:500}
   .range button.active{background:var(--card);color:var(--brand);box-shadow:0 1px 4px rgba(0,0,0,.08);font-weight:650}
-  .stats{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin-bottom:20px;
+  .stats{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin-bottom:18px;
     background:linear-gradient(180deg,#fafbfd,#f6f8fb);border:1px solid var(--line);border-radius:12px;padding:14px 18px}
   .stat .k{font-size:11.5px;color:var(--sub)}
   .stat .v{font-size:19px;font-weight:740;margin-top:5px;font-variant-numeric:tabular-nums;letter-spacing:-.3px}
   .stat .v.sm{font-size:15px}
   #chart{width:100%;height:410px}
-  .note{font-size:11.5px;color:var(--sub);margin-top:18px;line-height:1.85;
-    border-top:1px dashed var(--line);padding-top:14px}
+  .note{font-size:11.5px;color:var(--sub);line-height:1.85}
   .note b{color:var(--text);font-weight:600}
   .note code{background:var(--bg);padding:1px 6px;border-radius:4px;font-size:11px;color:var(--brand)}
+  .foot-note{font-size:11.5px;color:var(--sub);line-height:1.85;margin-top:20px;
+    border-top:1px dashed var(--line);padding-top:14px}
+  .foot-note b{color:var(--text);font-weight:600}
+  .foot-note code{background:var(--bg);padding:1px 6px;border-radius:4px;font-size:11px;color:var(--brand)}
   .empty{text-align:center;color:var(--sub);padding:50px 0;font-size:14px}
 
   @media(max-width:900px){.overview{grid-template-columns:repeat(2,1fr)}.stats{grid-template-columns:repeat(2,1fr)}}
@@ -263,26 +271,36 @@
   <div class="tableWrap" id="tableWrap"></div>
   <div class="cards" id="cards" style="display:none"></div>
 
-  <div class="panel">
-    <div class="panel-head">
+  <div class="foot-note">
+    <b>数据来源：</b>「中银理财」产品来自中银理财门户公开接口，可一次获取完整历史；「中行代销」产品来自中行官网"当日代销理财产品净值"，该板块仅公布当日值，系统每日定时抓取并累积，历史会逐日变全。<br>
+    <b>更新方式：</b>直接双击打开时显示内嵌数据快照；运行 <code>python3 fetch_networth.py</code> 后会自动同步为最新数据；若通过本地服务访问，页面会实时读取 <code>data/networth.json</code>。<br>
+    净值数据仅供跟踪参考，不构成投资建议。理财产品过往业绩不代表未来表现，投资需谨慎。
+  </div>
+</div>
+
+<!-- 走势弹窗 -->
+<div class="modal-mask" id="chartMask" onclick="if(event.target===this)closeChart()">
+  <div class="modal chartbox">
+    <div class="hd">
       <div>
         <h2 id="ptitle">净值走势</h2>
-        <div class="sub" id="psub">点击上方产品卡片切换</div>
+        <div class="sub" id="psub">点击上方产品查看走势</div>
       </div>
-      <div class="range" id="range">
-        <button class="active" data-r="1m">近1月</button>
-        <button data-r="3m">近3月</button>
-        <button data-r="6m">近6月</button>
-        <button data-r="1y">近一年</button>
-        <button data-r="all">成立以来</button>
-      </div>
+      <span class="close" id="chartClose" title="关闭">×</span>
     </div>
-    <div class="stats" id="stats"></div>
-    <div id="chart"></div>
-    <div class="note">
-      <b>数据来源：</b>「中银理财」产品来自中银理财门户公开接口，可一次获取完整历史；「中行代销」产品来自中行官网"当日代销理财产品净值"，该板块仅公布当日值，系统每日定时抓取并累积，历史会逐日变全。<br>
-      <b>更新方式：</b>直接双击打开时显示内嵌数据快照；运行 <code>python3 fetch_networth.py</code> 后会自动同步为最新数据；若通过本地服务访问，页面会实时读取 <code>data/networth.json</code>。<br>
-      净值数据仅供跟踪参考，不构成投资建议。理财产品过往业绩不代表未来表现，投资需谨慎。
+    <div class="bd">
+      <div class="panel-head">
+        <div class="range" id="range">
+          <button class="active" data-r="1m">近1月</button>
+          <button data-r="3m">近3月</button>
+          <button data-r="6m">近6月</button>
+          <button data-r="1y">近一年</button>
+          <button data-r="all">成立以来</button>
+        </div>
+      </div>
+      <div class="stats" id="stats"></div>
+      <div id="chart"></div>
+      <div class="note">曲线为红色单位净值，若存在分红则以橙色虚线叠加累计净值；可拖动下方滑块或滚轮缩放查看区间。</div>
     </div>
   </div>
 </div>
@@ -578,7 +596,7 @@ function renderTable(){
   }).join('');
   document.getElementById('tableWrap').innerHTML=
     `<table class="tbl"><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table>`+
-    `<div class="tbl-foot">万份收益单位：元/万份，按「(今日净值−上期净值)×10000」折算；<b>当日收益 = (今日净值−上期净值)×持有份额 = 当日万份收益×份额÷10000</b>；7日/14日日均万份收益为对应估值日算术平均；年化为成立以来复合年化。份额与增删仅保存在本机浏览器。已设份额产品当日收益合计：<span class="sum" id="daySum">—</span>。点表头排序，点行切换走势图，涨红跌绿。</div>`;
+    `<div class="tbl-foot">万份收益单位：元/万份，按「(今日净值−上期净值)×10000」折算；<b>当日收益 = (今日净值−上期净值)×持有份额 = 当日万份收益×份额÷10000</b>；7日/14日日均万份收益为对应估值日算术平均；年化为成立以来复合年化。份额与增删仅保存在本机浏览器。已设份额产品当日收益合计：<span class="sum" id="daySum">—</span>。点表头排序，点行弹出净值走势图，涨红跌绿。</div>`;
   updateSum();
 }
 function updateSum(){
@@ -904,7 +922,16 @@ function renderCards(){
   }).join('');
 }
 
-function selectProduct(i){ current=i; renderAll(); drawChart(); }
+function openChart(){
+  document.getElementById('chartMask').classList.add('show');
+  if(chart) chart.resize();
+  drawChart();
+  setTimeout(()=>chart&&chart.resize(),60);
+}
+function closeChart(){ document.getElementById('chartMask').classList.remove('show'); }
+document.getElementById('chartClose').onclick=closeChart;
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeChart();});
+function selectProduct(i){ current=i; renderAll(); openChart(); }
 function selectByCode(code){
   const idx=visible().findIndex(p=>p.code===code);
   if(idx>=0) selectProduct(idx);
@@ -927,6 +954,7 @@ document.getElementById('range').addEventListener('click',e=>{
 });
 
 function drawChart(){
+  if(!document.getElementById('chartMask').classList.contains('show')) return;
   const p=visible()[current];
   if(!p){ if(chart)chart.clear(); return; }
   let r=sliceByRange(p.records);
@@ -989,7 +1017,9 @@ function drawChart(){
   },true);
 }
 
-window.addEventListener('resize',()=>chart&&chart.resize());
+window.addEventListener('resize',()=>{
+  if(chart && document.getElementById('chartMask').classList.contains('show')) chart.resize();
+});
 loadData();
 </script>
 </body>
