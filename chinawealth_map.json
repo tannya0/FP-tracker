@@ -7,6 +7,10 @@
     "prod_reg_code": "Z7001626001277",
     "sub_share_code": "122512D"
   },
+  "5811225524": {
+    "prod_reg_code": "Z7000925001425",
+    "sub_share_code": "5811225524"
+  },
   "5811226597": {
     "prod_reg_code": "Z7000926001706",
     "sub_share_code": "5811226597"
@@ -54,5 +58,9 @@
   "PYWJRK2407": {
     "prod_reg_code": "Z7003724000118",
     "sub_share_code": "PYWJRK2407"
+  },
+  "9K43086A": {
+    "prod_reg_code": "Z7002025002148",
+    "sub_share_code": "9K43086A"
   }
 }
