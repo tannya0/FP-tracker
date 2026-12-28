@@ -201,7 +201,7 @@
   .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
 
   /* Chart modal */
-  .modal.chartbox{max-width:900px;max-height:94vh;display:flex;flex-direction:column;overflow:hidden;padding:0}
+  .modal.chartbox{max-width:900px;height:min(92vh,780px);max-height:94vh;display:flex;flex-direction:column;overflow:hidden;padding:0}
   .modal.chartbox .hd{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;
     padding:12px 18px 9px;border-bottom:1px solid var(--line);flex-shrink:0}
   .modal.chartbox .hd h2{font-size:15px;font-weight:720;line-height:1.3;margin-bottom:3px}
@@ -209,7 +209,7 @@
   .modal.chartbox .close{font-size:26px;font-weight:600;color:#5b6472;line-height:1;cursor:pointer;
     padding:0 4px;flex-shrink:0;transition:.15s}
   .modal.chartbox .close:hover{color:var(--brand)}
-  .modal.chartbox .bd{padding:10px 18px 12px;display:flex;flex-direction:column;min-height:0;overflow:hidden}
+  .modal.chartbox .bd{padding:10px 18px 12px;display:flex;flex-direction:column;flex:1;min-height:0;overflow:hidden}
   .panel-head{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:8px;flex-shrink:0}
   .range{display:flex;gap:4px;background:var(--bg);padding:3px;border-radius:9px}
   .range button{border:none;background:transparent;padding:4px 9px;border-radius:6px;font-size:11.5px;white-space:nowrap;
@@ -220,7 +220,7 @@
   .stat .k{font-size:10.5px;color:var(--sub);line-height:1.3}
   .stat .v{font-size:14px;font-weight:720;margin-top:2px;font-variant-numeric:tabular-nums;letter-spacing:-.2px;line-height:1.3}
   .stat .v.sm{font-size:12px}
-  #chart{width:100%;height:clamp(200px,42vh,360px);min-height:180px;flex-shrink:1}
+  #chart{width:100%;flex:1;min-height:220px}
   .note{font-size:10.5px;color:var(--sub);line-height:1.5;margin-top:6px;flex-shrink:0}
   .note b{color:var(--text);font-weight:600}
   .note code{background:var(--bg);padding:1px 6px;border-radius:4px;font-size:11px;color:var(--brand)}
@@ -1006,7 +1006,7 @@ function drawChart(){
       textStyle:{color:'#1b2230',fontSize:12},
       formatter:ps=>{let s=`<b>${ps[0].axisValue}</b><br>`;ps.forEach(x=>s+=`${x.marker}${x.seriesName}：<b>${Number(x.value).toFixed(6)}</b><br>`);return s;}},
     legend:{data:series.map(s=>s.name),top:0,right:10,textStyle:{color:'#8b95a5',fontSize:12}},
-    grid:{left:56,right:22,top:42,bottom:64},
+    grid:{left:56,right:22,top:26,bottom:52},
     xAxis:{type:'category',data:r.map(x=>x.date),boundaryGap:false,
       axisLabel:{color:'#8b95a5',fontSize:11},axisLine:{lineStyle:{color:'#eceff5'}},
       axisTick:{show:false}},
