@@ -469,7 +469,7 @@ function renderOverview(){
     <div class="ov"><div class="k"><i></i>跟踪产品</div><div class="v">${ps.length}<small>只</small></div><div class="d">中银理财 ${ps.filter(p=>p.source==='中银理财').length} · 中行代销 ${ps.filter(p=>p.source==='中行代销').length}${PREF.custom.length?' · 手动 '+PREF.custom.length:''}</div></div>
     <div class="ov"><div class="k"><i></i>累计净值记录</div><div class="v">${totalRec}<small>条</small></div><div class="d">每日抓取自动累积</div></div>
     <div class="ov"><div class="k"><i></i>区间平均涨跌</div><div class="v ${cls(avg)}">${fmtPct(avg)}</div><div class="d">各产品成立以来均值</div></div>
-    <div class="ov"><div class="k"><i></i>最新净值日期</div><div class="v sm">${latest}</div><div class="d">上涨 ${up} · 下跌 ${down}</div></div>`;
+    <div class="ov"><div class="k"><i></i>更新日期</div><div class="v sm">${latest}</div><div class="d">上涨 ${up} · 下跌 ${down}</div></div>`;
 }
 
 function renderTabs(){
@@ -546,7 +546,7 @@ function renderTable(){
     ['nav','当日净值'],['wanfen','当日万份收益'],
     ['avg7','7日均万份收益'],['avg14','14日均万份收益'],
     ['annual','年化(成立以来)'],['shares','持有份额'],
-    ['profit','当日收益(元)'],['date','最新日期']
+    ['profit','当日收益(元)'],['date','更新日期']
   ];
   if(!list.length){ document.getElementById('tableWrap').innerHTML='<div class="empty">没有匹配的产品</div>'; return; }
   const head=cols.map(([k,label])=>{
@@ -947,7 +947,7 @@ function drawChart(){
     <div class="stat"><div class="k">区间涨跌</div><div class="v ${cls(period)}">${fmtPct(period)}</div></div>
     <div class="stat"><div class="k">区间最高</div><div class="v">${max.toFixed(4)}</div></div>
     <div class="stat"><div class="k">区间最低</div><div class="v">${min.toFixed(4)}</div></div>
-    <div class="stat"><div class="k">最新日期</div><div class="v sm">${last.date}</div></div>`;
+    <div class="stat"><div class="k">更新日期</div><div class="v sm">${last.date}</div></div>`;
   if(typeof echarts==='undefined'){    // CDN 还没加载完，稍后重试，避免报错
     if((window._ecTry=(window._ecTry||0)+1)<=15) setTimeout(drawChart,800);
     return;
