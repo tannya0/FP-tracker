@@ -852,9 +852,8 @@ def main():
         print(f"T+N 披露时效标签已更新，已锁定 {locked} 只", flush=True)
     else:
         tags = lag.load_state(conn)
-    ev_date = lag.evening_state_date(conn)
     for p in final:
-        p["tier"] = (tags.get(p["code"]) or {}).get("tier") or lag.tier_of((p["metrics"] or {}).get("date"), ev_date)
+        p["tier"] = (tags.get(p["code"]) or {}).get("tier") or lag.tier_of((p["metrics"] or {}).get("date"))
 
     output = {
         "updated_at": now,

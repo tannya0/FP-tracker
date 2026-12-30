@@ -150,20 +150,13 @@ def update_state(conn, pairs, capture_date=None):
     return load_state(conn), locked
 
 
-def evening_state_date(conn):
-    """最近一次晚间采集日；白天渲染/回退计算一律以此为准，绝不用白天日期。"""
-    init_state_table(conn)
-    row = conn.execute("SELECT max(updated) FROM lag_state").fetchone()[0]
-    return row or evening_date(None)
-
-
 def export_json(conn, path):
     """把稳定状态导出为 lag_tags.json（兼容旧格式，附 streak/locked）。"""
     state = load_state(conn)
     out = {code: {"tier": v["tier"], "last_date": v["last_date"],
                   "updated": v["updated"], "streak": v["streak"],
                   "locked": v["locked"]} for code, v in state.items()}
-    ev = evening_state_date(conn)
+    ev = max((v["updated"] for v in state.values() if v["updated"]), default=None)
     if ev:
         out["_evening"] = {"date": ev, "updated": cn_now().strftime("%Y-%m-%d %H:%M:%S")}
     save_tags(path, out)
@@ -187,23 +180,11 @@ def save_tags(path, tags):
 
 
 def update_tags(path, pairs, capture_date=None):
-    """pairs: [(code, last_date), ...]；仅晚间批次调用，按当晚采集日写入标签。"""
+    """pairs: [(code, last_date), ...]；按最近一次观测写入标签。"""
     cap = str(capture_date or cn_today().isoformat())
     tags = load_tags(path)
     for code, last_date in pairs:
         tier = tier_of(last_date, cap)
         tags[code] = {"tier": tier, "last_date": str(last_date)[:10], "updated": cap}
-    tags["_evening"] = {"date": cap, "updated": cn_now().strftime("%Y-%m-%d %H:%M:%S")}
     save_tags(path, tags)
     return tags
-
-
-def evening_date(path):
-    """从旧标签文件读取最近一次晚间采集日。"""
-    tags = load_tags(path)
-    ev = tags.get("_evening")
-    if isinstance(ev, dict) and ev.get("date"):
-        return ev["date"]
-    dates = [v.get("updated") for k, v in tags.items()
-             if isinstance(v, dict) and v.get("updated")]
-    return max(dates) if dates else None
