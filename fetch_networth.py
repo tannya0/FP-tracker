@@ -100,6 +100,8 @@ def init_db():
         )
     """)
     conn.commit()
+    lag.init_state_table(conn)
+    lag.seed_from_tags(conn, str(LAG_FILE))
     return conn
 
 
@@ -842,13 +844,15 @@ def main():
         except Exception:
             pass
 
-    # 仅在晚间批次（>=18:00 本地时间）更新 T+N 披露时效标签；白天沿用上次结果
+    # 仅在晚间批次（北京时间 >=18:00）更新 T+N 标签；连续 3 次相同即锁定，锁定后不重算
+    pairs = [(p["code"], (p["metrics"] or {}).get("date")) for p in final]
     if lag.is_evening():
-        tags = lag.update_tags(str(LAG_FILE),
-                               [(p["code"], (p["metrics"] or {}).get("date")) for p in final])
+        tags, locked = lag.update_state(conn, pairs)
+        lag.export_json(conn, str(LAG_FILE))
+        print(f"T+N 披露时效标签已更新，已锁定 {locked} 只", flush=True)
     else:
-        tags = lag.load_tags(str(LAG_FILE))
-    ev_date = lag.evening_date(str(LAG_FILE))
+        tags = lag.load_state(conn)
+    ev_date = lag.evening_state_date(conn)
     for p in final:
         p["tier"] = (tags.get(p["code"]) or {}).get("tier") or lag.tier_of((p["metrics"] or {}).get("date"), ev_date)
 
