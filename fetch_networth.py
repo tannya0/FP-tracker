@@ -35,6 +35,8 @@ CW_MAP_FILE = BASE_DIR / "chinawealth_map.json"
 DATA_DIR = BASE_DIR / "data"
 OUT_FILE = DATA_DIR / "networth.json"
 DB_FILE = DATA_DIR / "history.db"
+LAG_FILE = DATA_DIR / "lag_tags.json"
+import lag
 
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -831,6 +833,15 @@ def main():
             final = [merged[c] for c in order if c in merged]
         except Exception:
             pass
+
+    # 仅在晚间批次（>=18:00 本地时间）更新 T+N 披露时效标签；白天沿用上次结果
+    if lag.is_evening():
+        tags = lag.update_tags(str(LAG_FILE),
+                               [(p["code"], (p["metrics"] or {}).get("date")) for p in final])
+    else:
+        tags = lag.load_tags(str(LAG_FILE))
+    for p in final:
+        p["tier"] = (tags.get(p["code"]) or {}).get("tier") or lag.tier_of((p["metrics"] or {}).get("date"))
 
     output = {
         "updated_at": now,

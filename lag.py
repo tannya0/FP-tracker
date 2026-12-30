@@ -1,0 +1,78 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""净值披露时效（T+1 / T+2 / ...）统一口径。
+
+定义：以晚间采集日的前一工作日为 T+1 基准，产品最新净值日落后 N-1 个
+工作日即为 T+N。T+1 表示上一工作日净值已披露，T+2 表示再慢一个工作日。
+标签只在晚间批次（本地时间 >= 18:00）更新并持久化，白天沿用上次结果，
+避免早晚批次之间标签来回跳动。
+"""
+import datetime as dt
+import json
+import os
+
+
+def prev_workday(d):
+    x = d - dt.timedelta(days=1)
+    while x.weekday() >= 5:
+        x -= dt.timedelta(days=1)
+    return x
+
+
+def workday_diff(a, b):
+    """b -> a 之间的工作日数（a >= b）。"""
+    if a <= b:
+        return 0
+    n = 0
+    x = b
+    while x < a:
+        x += dt.timedelta(days=1)
+        if x.weekday() < 5:
+            n += 1
+    return n
+
+
+def tier_of(last_date, capture_date=None):
+    """由产品最新净值日与采集日推算披露时效字符串。"""
+    if not last_date:
+        return "T+?"
+    try:
+        ld = dt.date.fromisoformat(str(last_date)[:10])
+        cap = dt.date.fromisoformat(str(capture_date)[:10]) if capture_date else dt.date.today()
+    except ValueError:
+        return "T+?"
+    base = prev_workday(cap)
+    if ld > base:
+        return "T+1"
+    return f"T+{workday_diff(base, ld) + 1}"
+
+
+def is_evening():
+    return dt.datetime.now().hour >= 18
+
+
+def load_tags(path):
+    if not os.path.exists(path):
+        return {}
+    try:
+        return json.load(open(path, encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def save_tags(path, tags):
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(tags, f, ensure_ascii=False, indent=1, sort_keys=True)
+
+
+def update_tags(path, pairs, capture_date=None):
+    """pairs: [(code, last_date), ...]；按最近一次观测写入标签。"""
+    cap = str(capture_date or dt.date.today().isoformat())
+    tags = load_tags(path)
+    for code, last_date in pairs:
+        tier = tier_of(last_date, cap)
+        old = tags.get(code)
+        # 同档直接更新观测日；若晚间观测出现更慢档位，取最近一次（避免长期卡在旧档）
+        tags[code] = {"tier": tier, "last_date": str(last_date)[:10], "updated": cap}
+    save_tags(path, tags)
+    return tags
