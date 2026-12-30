@@ -117,7 +117,7 @@ def meta_set(conn, key, value, updated_at=None):
     if conn is None:
         return
     try:
-        ts = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S") if updated_at is None else updated_at
+        ts = lag.cn_now().strftime("%Y-%m-%d %H:%M:%S") if updated_at is None else updated_at
         conn.execute("INSERT OR REPLACE INTO meta (key, value, updated_at) VALUES (?,?,?)",
                      (key, value, ts))
         conn.commit()
@@ -148,7 +148,7 @@ def save_cw_map(conn, code, reg, sub, name=""):
     try:
         conn.execute(
             "INSERT OR REPLACE INTO cw_map (code, reg, sub, name, updated_at) VALUES (?,?,?,?,?)",
-            (code, reg, sub or "", name or "", datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")))
+            (code, reg, sub or "", name or "", lag.cn_now().strftime("%Y-%m-%d %H:%M:%S")))
         conn.commit()
     except Exception:
         pass
@@ -345,7 +345,7 @@ def parse_daixiao_pages(target_codes):
     with concurrent.futures.ThreadPoolExecutor(max_workers=DAIXIAO_WORKERS) as ex:
         pages = list(ex.map(_scan_page, range(0, DAIXIAO_PAGE_MAX)))
 
-    today = datetime.date.today().isoformat()
+    today = lag.cn_today().isoformat()
     for t in pages:
         if not t:
             continue
@@ -542,7 +542,7 @@ def fetch_bocwm_catalog(conn=None, force=False):
     if cached_raw:
         try:
             cache = json.loads(cached_raw)
-            if updated and (datetime.datetime.now() -
+            if updated and (lag.cn_now() -
                             datetime.datetime.strptime(updated[:19], "%Y-%m-%d %H:%M:%S")).days < 7 \
                     and not force and cache.get("items"):
                 print(f"  [产品库] 中银理财清单沿用缓存（{len(cache['items'])} 只，更新于 {updated}）")
@@ -744,7 +744,7 @@ def main():
     codes = [p["code"] for p in products]
     conn = init_db()
 
-    now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    now = lag.cn_now().strftime("%Y-%m-%d %H:%M:%S")
     print(f"=== 开始抓取 {now}，共 {len(codes)} 个产品 ===")
 
     # 先用源A并发探测，失败的归入源B

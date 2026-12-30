@@ -4,12 +4,24 @@
 
 定义：以晚间采集日的前一工作日为 T+1 基准，产品最新净值日落后 N-1 个
 工作日即为 T+N。T+1 表示上一工作日净值已披露，T+2 表示再慢一个工作日。
-标签只在晚间批次（本地时间 >= 18:00）更新并持久化，白天沿用上次结果，
-避免早晚批次之间标签来回跳动。
+标签只在晚间批次（北京时间 >= 18:00）更新并持久化，白天沿用上次结果，
+避免早晚批次之间标签来回跳动。所有日期均以北京时间（UTC+8）为准。
 """
 import datetime as dt
 import json
 import os
+
+CN_TZ = dt.timezone(dt.timedelta(hours=8))
+
+
+def cn_now():
+    """北京时间当前时刻。"""
+    return dt.datetime.now(CN_TZ)
+
+
+def cn_today():
+    """北京时间今天日期。"""
+    return cn_now().date()
 
 
 def prev_workday(d):
@@ -38,7 +50,7 @@ def tier_of(last_date, capture_date=None):
         return "T+?"
     try:
         ld = dt.date.fromisoformat(str(last_date)[:10])
-        cap = dt.date.fromisoformat(str(capture_date)[:10]) if capture_date else dt.date.today()
+        cap = dt.date.fromisoformat(str(capture_date)[:10]) if capture_date else cn_today()
     except ValueError:
         return "T+?"
     base = prev_workday(cap)
@@ -48,7 +60,7 @@ def tier_of(last_date, capture_date=None):
 
 
 def is_evening():
-    return dt.datetime.now().hour >= 18
+    return cn_now().hour >= 18
 
 
 def load_tags(path):
@@ -67,12 +79,10 @@ def save_tags(path, tags):
 
 def update_tags(path, pairs, capture_date=None):
     """pairs: [(code, last_date), ...]；按最近一次观测写入标签。"""
-    cap = str(capture_date or dt.date.today().isoformat())
+    cap = str(capture_date or cn_today().isoformat())
     tags = load_tags(path)
     for code, last_date in pairs:
         tier = tier_of(last_date, cap)
-        old = tags.get(code)
-        # 同档直接更新观测日；若晚间观测出现更慢档位，取最近一次（避免长期卡在旧档）
         tags[code] = {"tier": tier, "last_date": str(last_date)[:10], "updated": cap}
     save_tags(path, tags)
     return tags
