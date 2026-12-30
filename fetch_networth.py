@@ -848,8 +848,9 @@ def main():
                                [(p["code"], (p["metrics"] or {}).get("date")) for p in final])
     else:
         tags = lag.load_tags(str(LAG_FILE))
+    ev_date = lag.evening_date(str(LAG_FILE))
     for p in final:
-        p["tier"] = (tags.get(p["code"]) or {}).get("tier") or lag.tier_of((p["metrics"] or {}).get("date"))
+        p["tier"] = (tags.get(p["code"]) or {}).get("tier") or lag.tier_of((p["metrics"] or {}).get("date"), ev_date)
 
     output = {
         "updated_at": now,
