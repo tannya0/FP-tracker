@@ -698,17 +698,27 @@ def build_catalog(output, b_catalog, conn=None):
 
 
 # ---------------- 统一抓取入口 ----------------
+def merge_daixiao(a_recs, b_recs):
+    """源A/源C 全历史打底，源B 当日快照按日期覆盖（中行渠道披露通常更早）。"""
+    merged = {r["date"]: r for r in (a_recs or [])}
+    for r in (b_recs or []):
+        old = merged.get(r["date"])
+        if old and old.get("cum") is not None and r.get("cum") is None:
+            r = dict(r, cum=old["cum"])
+        merged[r["date"]] = r
+    return [merged[k] for k in sorted(merged)]
+
+
 def detect_and_fetch(code, daixiao_cache=None):
     """自动识别来源并抓取。返回 (records, name, source) 或 None。"""
     # 先试源A
     a = fetch_bocwm(code)
+    b = (daixiao_cache or {}).get(code)
     if a:
-        return a[0], a[1], "中银理财"
+        return merge_daixiao(a[0], b[0] if b else None), a[1], "中银理财"
     # 再试源B
-    if daixiao_cache is not None:
-        hit = daixiao_cache.get(code)
-        if hit:
-            return hit[0], hit[1], "中行代销"
+    if b:
+        return b[0], b[1], "中行代销"
     return None
 
 
@@ -760,17 +770,13 @@ def main():
             if res:
                 a_results[c] = res
 
-    # 源A 未命中的先扫源B（中行官网当日快照）：既拿到当日净值，也为源C 的自动解析
-    # 提供「最新净值 + 日期」用于校验；顺带拿到全部在售代销清单，生成网页搜索用的产品库。
+    # 源B（中行官网当日快照）扫描全部目标代码：中行渠道披露往往比中银理财官网/中国理财网
+    # 更早，源A 命中的中银自家产品也需用源B 按日期覆盖最新净值。
     need_history = [c for c in codes if c not in a_results]
     names_map = {p["code"]: p.get("name", "") for p in products}
-    b_results = {}
-    b_catalog = {}
-    if need_history:
-        print(f"  扫描中行代销板块核对当日快照 {len(need_history)} 个...")
-    b_results, b_catalog = parse_daixiao_pages(set(need_history))
-    if need_history:
-        print(f"  中行代销在售产品 {len(b_catalog)} 只（产品搜索库用）")
+    print(f"  扫描中行官网当日快照（覆盖全部 {len(codes)} 个目标）...")
+    b_results, b_catalog = parse_daixiao_pages(set(codes))
+    print(f"  中行在售产品 {len(b_catalog)} 只（产品搜索库用），命中目标 {len(b_results)} 只")
 
     # 源C：中国理财网统一披露平台，拉自成立以来全历史（新加的代销产品会先自动解析映射）
     c_results = {}
@@ -785,6 +791,8 @@ def main():
         fresh = None
         if code in a_results:
             fresh, name_a = a_results[code]
+            b_recs = (b_results.get(code) or ([], ""))[0]
+            fresh = merge_daixiao(fresh, b_recs)
             source = "中银理财"
             name = p.get("name") or name_a
         elif code in c_results or code in b_results:
@@ -845,7 +853,7 @@ def main():
 
     output = {
         "updated_at": now,
-        "source_note": "源A=中银理财门户API；源C=中国理财网统一信息披露平台（代销产品全历史）；源B=中行官网当日代销净值（兜底）",
+        "source_note": "源A=中银理财门户API；源C=中国理财网统一信息披露平台（全历史）；源B=中行官网当日快照（按日期覆盖全部产品的最新净值）",
         "products": final,
     }
     OUT_FILE.write_text(json.dumps(output, ensure_ascii=False, indent=2), encoding="utf-8")
